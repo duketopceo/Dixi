@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
 
@@ -28,7 +28,7 @@ jobs:
         run: npm ci 2>/dev/null || npm install
 
       - name: Run tests
-        run: npm test 2>/dev/null || echo "No tests found — add tests to enable CI gating"
+        run: npm run test:all
 
   release:
     needs: test
@@ -39,7 +39,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
 

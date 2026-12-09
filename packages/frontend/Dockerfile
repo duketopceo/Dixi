@@ -1,4 +1,4 @@
-FROM node:20-alpine
+FROM node:24-alpine
 
 WORKDIR /app
 
@@ -7,6 +7,9 @@ COPY package.json package-lock.json ./
 
 # Copy frontend package.json to maintain its dependency declarations
 COPY packages/frontend/package.json ./packages/frontend/
+
+# postinstall hook (scripts/copy-wasm.mjs) runs during npm ci — copy it first
+COPY packages/frontend/scripts ./packages/frontend/scripts
 
 # Install all workspace dependencies deterministically
 # This installs dependencies for all workspaces, but ensures deterministic versions
@@ -31,5 +34,7 @@ RUN npm install -g serve
 # Expose port
 EXPOSE 3000
 
-# Serve the built application
-CMD ["serve", "-s", "dist", "-l", "3000"]
+# Serve the built application — WORKDIR is /app, dist lives under the
+# frontend package (a bare `serve -s dist` from /app serves nothing).
+USER node
+CMD ["serve", "-s", "packages/frontend/dist", "-l", "3000"]
