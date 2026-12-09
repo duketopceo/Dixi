@@ -23,6 +23,14 @@ export interface FaceData {
     turn: number;
   };
   expressions?: { [key: string]: number };
+  eye_features?: {
+    left_eye_open: boolean;
+    right_eye_open: boolean;
+    both_eyes_open: boolean;
+    gaze_direction: number;
+    left_eye_height: number;
+    right_eye_height: number;
+  };
   mouth_features?: {
     mouth_open: boolean;
     mouth_open_ratio: number;
@@ -45,6 +53,10 @@ export interface HandData {
   landmarks?: Array<{ x: number; y: number; z: number }>;
   gesture: string;
   position: { x: number; y: number; z?: number };
+  /** Raw camera-space position [0,1] (browser vision mode only) */
+  cameraPosition?: { x: number; y: number };
+  /** 0 = fingers open, 1 = tips touching (browser vision mode only) */
+  pinchStrength?: number;
   confidence: number;
   fingers?: {
     thumb: boolean;
