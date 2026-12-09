@@ -1,5 +1,8 @@
 name: CI/CD Pipeline
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [ main, dev, copilot/** ]
@@ -49,10 +52,13 @@ jobs:
       - name: Install dependencies (workspace root)
         run: npm ci
 
-      - name: Build
+      - name: Typecheck + Build
         working-directory: packages/frontend
-        run: npm run build
-      # TODO: vitest + tsc --noEmit are red on legacy code — fix and re-enable
+        run: npm run build:check
+
+      - name: Test
+        working-directory: packages/frontend
+        run: npx vitest run
 
   vision-tests:
     name: Vision Service Tests
@@ -62,7 +68,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
           cache: 'pip'
