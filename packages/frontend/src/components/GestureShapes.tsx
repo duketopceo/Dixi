@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import { useTrackingStore, type HandData } from '../store/trackingStore';
+import { useInteractionStore } from '../store/interactionStore';
 import { resizeCanvasToWindow, normalizeCoordinate, dist, drawHandCursor } from './canvasUtils';
 
 interface Shape {
@@ -156,7 +157,18 @@ export const GestureShapes: React.FC = () => {
         lastPos.current.delete(side);
       }
     }
+
+    // Publish per-hand occupancy: a hand holding a shape must not open ask.
+    const occupiedSides = new Set(grabbed.current.values());
+    useInteractionStore.getState().setPinchOccupied('left', occupiedSides.has('left'));
+    useInteractionStore.getState().setPinchOccupied('right', occupiedSides.has('right'));
   }, [tracking, cursors]);
+
+  useEffect(() => {
+    return () => {
+      useInteractionStore.getState().resetPinchOccupancy();
+    };
+  }, []);
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;

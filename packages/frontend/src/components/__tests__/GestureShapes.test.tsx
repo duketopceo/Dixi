@@ -5,6 +5,7 @@ import { render, act } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import GestureShapes from '../GestureShapes';
 import { useTrackingStore, type TrackingData, type HandData } from '../../store/trackingStore';
+import { useInteractionStore } from '../../store/interactionStore';
 
 interface CtxCall {
   method: string;
@@ -66,6 +67,7 @@ describe('GestureShapes interaction', () => {
   beforeEach(() => {
     ctxCalls.length = 0;
     useTrackingStore.setState({ currentTracking: null, trackingHistory: [] });
+    useInteractionStore.getState().resetPinchOccupancy();
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) =>
       setTimeout(() => cb(performance.now()), 5),
     );
@@ -117,5 +119,43 @@ describe('GestureShapes interaction', () => {
     const pos = circleArc();
     expect(pos!.x).toBeCloseTo(SHAPE_A.x * window.innerWidth, 0);
     expect(pos!.y).toBeCloseTo(SHAPE_A.y * window.innerHeight, 0);
+  });
+
+  it('marks the hand occupied while holding a shape and clears it on release or hand loss', async () => {
+    render(<GestureShapes />);
+    await setTracking(tracking(null, null));
+    expect(useInteractionStore.getState().pinchOccupied).toEqual({ left: false, right: false });
+
+    // Pinching a shape grabs it -> occupied.
+    await setTracking(tracking(null, handAt(SHAPE_A.x, SHAPE_A.y, 'pinch')));
+    expect(useInteractionStore.getState().pinchOccupied).toEqual({ left: false, right: true });
+
+    // Hand loss clears an active grab.
+    await setTracking(tracking(null, null));
+    expect(useInteractionStore.getState().pinchOccupied).toEqual({ left: false, right: false });
+
+    // Pinching empty space never occupies the hand.
+    await setTracking(tracking(null, handAt(0.95, 0.95, 'pinch')));
+    expect(useInteractionStore.getState().pinchOccupied).toEqual({ left: false, right: false });
+
+    // The other hand occupies independently while holding a shape.
+    await setTracking(tracking(handAt(SHAPE_A.x, SHAPE_A.y, 'pinch'), null));
+    expect(useInteractionStore.getState().pinchOccupied).toEqual({ left: true, right: false });
+
+    // Releasing clears occupancy even though a tracking frame still arrives.
+    await setTracking(tracking(handAt(SHAPE_A.x, SHAPE_A.y, 'none'), null));
+    expect(useInteractionStore.getState().pinchOccupied).toEqual({ left: false, right: false });
+  });
+
+  it('resets both hands on unmount', async () => {
+    const { unmount } = render(<GestureShapes />);
+    await setTracking(tracking(
+      handAt(SHAPE_A.x, SHAPE_A.y, 'pinch'),
+      handAt(0.7, 0.35, 'pinch'),
+    ));
+    expect(useInteractionStore.getState().pinchOccupied).toEqual({ left: true, right: true });
+
+    unmount();
+    expect(useInteractionStore.getState().pinchOccupied).toEqual({ left: false, right: false });
   });
 });
