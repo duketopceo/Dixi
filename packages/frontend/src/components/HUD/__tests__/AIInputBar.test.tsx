@@ -1,0 +1,411 @@
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import AIInputBar from '../AIInputBar';
+import { useAIStore } from '../../../store/aiStore';
+import { useAppStore } from '../../../app/appStore';
+import { useVisionStore } from '../../../vision/visionStore';
+import { useTrackingStore } from '../../../store/trackingStore';
+import { useInteractionStore } from '../../../store/interactionStore';
+import {
+  mapSpeechError,
+  SPEECH_UNSUPPORTED_MESSAGE,
+  type SpeechRecognitionConstructor,
+  type SpeechRecognitionEventLike,
+  type SpeechRecognitionLike,
+} from '../../../services/speech';
+
+const mocks = vi.hoisted(() => ({
+  captureFrameDataUrl: vi.fn(),
+  sendAIQuery: vi.fn(),
+  analyzeTracking: vi.fn(),
+  analyzeVision: vi.fn(),
+  videoElement: {} as unknown as HTMLVideoElement,
+}));
+
+vi.mock('../../../services/api', () => ({
+  apiService: {
+    sendAIQuery: mocks.sendAIQuery,
+    analyzeTracking: mocks.analyzeTracking,
+    analyzeVision: mocks.analyzeVision,
+  },
+}));
+
+vi.mock('../../../vision/captureFrame', () => ({
+  captureFrameDataUrl: mocks.captureFrameDataUrl,
+}));
+
+vi.mock('../../../vision/browserTrackingSource', () => ({
+  browserTrackingSource: {
+    videoElement: mocks.videoElement,
+  },
+}));
+
+vi.mock('../../../hooks/usePinchHoldAsk', () => ({
+  usePinchHoldAsk: vi.fn(),
+}));
+
+const FRAME = 'data:image/jpeg;base64,ZmFrZS1mcmFtZQ==';
+
+class FakeSpeechRecognition implements SpeechRecognitionLike {
+  static instances: FakeSpeechRecognition[] = [];
+
+  continuous = true;
+  interimResults = false;
+  lang = '';
+  onresult: SpeechRecognitionLike['onresult'] = null;
+  onerror: SpeechRecognitionLike['onerror'] = null;
+  onend: SpeechRecognitionLike['onend'] = null;
+  startCalls = 0;
+  stopCalls = 0;
+
+  constructor() {
+    FakeSpeechRecognition.instances.push(this);
+  }
+
+  start(): void {
+    this.startCalls += 1;
+  }
+
+  stop(): void {
+    this.stopCalls += 1;
+  }
+}
+
+function installSpeech(): void {
+  FakeSpeechRecognition.instances = [];
+  Object.defineProperty(window, 'SpeechRecognition', {
+    value: FakeSpeechRecognition as unknown as SpeechRecognitionConstructor,
+    configurable: true,
+    writable: true,
+  });
+}
+
+function removeSpeech(): void {
+  delete (window as unknown as Record<string, unknown>).SpeechRecognition;
+  delete (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
+}
+
+function resultEvent(
+  results: Array<{ transcript: string; isFinal: boolean }>,
+  resultIndex = 0
+): SpeechRecognitionEventLike {
+  return {
+    resultIndex,
+    results: results.map((result) => ({
+      isFinal: result.isFinal,
+      length: 1,
+      0: { transcript: result.transcript },
+    })),
+  };
+}
+
+function openGestureBar(): void {
+  act(() => {
+    useAppStore.getState().openAsk('gesture');
+  });
+}
+
+function resetStores(): void {
+  useAppStore.setState({
+    askOpen: false,
+    askSource: null,
+    menuOpen: true,
+    activeScene: 'shapes',
+  });
+  useAIStore.setState({
+    latestResponse: null,
+    responseHistory: [],
+    chatHistory: [],
+    isProcessing: false,
+    isStreaming: false,
+    streamingText: '',
+    autoAnalysisEnabled: false,
+    autoAnalysisInterval: 10000,
+  });
+  useVisionStore.setState({
+    mode: 'browser',
+    calibrating: false,
+    status: 'idle',
+    error: null,
+  });
+  useTrackingStore.setState({ currentTracking: null, trackingHistory: [] });
+  useInteractionStore.getState().resetPinchOccupancy();
+}
+
+describe('AIInputBar', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    removeSpeech();
+    resetStores();
+    mocks.captureFrameDataUrl.mockReturnValue(FRAME);
+    mocks.sendAIQuery.mockResolvedValue({ text: 'Text answer.', metadata: {} });
+    mocks.analyzeTracking.mockResolvedValue({
+      analysis: { text: 'Tracking answer.', metadata: {} },
+      context: {},
+    });
+    mocks.analyzeVision.mockResolvedValue({
+      text: 'A red cube on the wall.',
+      metadata: { model: 'llava:7b' },
+    });
+  });
+
+  afterEach(() => {
+    removeSpeech();
+    vi.restoreAllMocks();
+  });
+
+  it('opens from Space with keyboard source and keeps the existing text query workflow', async () => {
+    render(<AIInputBar />);
+
+    expect(screen.getByText('SPACE TO ASK')).toBeInTheDocument();
+    fireEvent.keyDown(window, { code: 'Space' });
+
+    expect(useAppStore.getState().askOpen).toBe(true);
+    expect(useAppStore.getState().askSource).toBe('keyboard');
+
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: 'Hello there' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(mocks.sendAIQuery).toHaveBeenCalledWith('Hello there', {});
+    });
+    expect(mocks.analyzeVision).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(screen.getAllByText('Text answer.').length).toBeGreaterThan(0);
+    });
+    expect(input).toHaveValue('');
+  });
+
+  it('auto-starts dictation on gesture open and submits the final transcript with a browser frame', async () => {
+    installSpeech();
+    render(<AIInputBar />);
+
+    openGestureBar();
+
+    expect(FakeSpeechRecognition.instances).toHaveLength(1);
+    const recognition = FakeSpeechRecognition.instances[0];
+    expect(recognition.startCalls).toBe(1);
+    expect(mocks.analyzeVision).not.toHaveBeenCalled();
+
+    act(() => {
+      recognition.onresult?.(resultEvent([{ transcript: 'what is', isFinal: false }]));
+    });
+    const input = screen.getByRole('textbox');
+    expect(input).toHaveValue('what is');
+    expect(mocks.captureFrameDataUrl).not.toHaveBeenCalled();
+
+    act(() => {
+      recognition.onresult?.(resultEvent([{ transcript: 'what is on the wall?', isFinal: true }]));
+    });
+
+    await waitFor(() => {
+      expect(mocks.captureFrameDataUrl).toHaveBeenCalledWith(mocks.videoElement);
+      expect(mocks.analyzeVision).toHaveBeenCalledWith('what is on the wall?', FRAME);
+    });
+    expect(recognition.stopCalls).toBe(1);
+    await waitFor(() => {
+      expect(screen.getByText('A red cube on the wall.')).toBeInTheDocument();
+    });
+    expect(input).toHaveValue('');
+  });
+
+  it('shows the typed fallback for unsupported speech and keeps typed submission usable', async () => {
+    render(<AIInputBar />);
+
+    openGestureBar();
+
+    expect(screen.getByText(SPEECH_UNSUPPORTED_MESSAGE)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /voice input/i })).toBeNull();
+
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: 'What is that object?' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(mocks.analyzeVision).toHaveBeenCalledWith('What is that object?', FRAME);
+    });
+    await waitFor(() => {
+      expect(screen.getByText('A red cube on the wall.')).toBeInTheDocument();
+    });
+    expect(input).toHaveValue('');
+  });
+
+  it('shows the mapped speech error and still allows typed submission', async () => {
+    installSpeech();
+    render(<AIInputBar />);
+
+    openGestureBar();
+    const recognition = FakeSpeechRecognition.instances[0];
+
+    act(() => {
+      recognition.onerror?.({ error: 'not-allowed' });
+    });
+
+    expect(screen.getByText(mapSpeechError('not-allowed'))).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start voice input' })).toBeInTheDocument();
+
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: 'Read this label' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(mocks.analyzeVision).toHaveBeenCalledWith('Read this label', FRAME);
+    });
+  });
+
+  it('shows a camera-not-ready notice and sends nothing when frame capture returns null', async () => {
+    mocks.captureFrameDataUrl.mockReturnValue(null);
+    render(<AIInputBar />);
+
+    openGestureBar();
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: 'What is this?' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(screen.getByText(/camera frame isn't ready yet/i)).toBeInTheDocument();
+    });
+    expect(mocks.captureFrameDataUrl).toHaveBeenCalledWith(mocks.videoElement);
+    expect(mocks.analyzeVision).not.toHaveBeenCalled();
+    expect(mocks.sendAIQuery).not.toHaveBeenCalled();
+    expect(useAppStore.getState().askOpen).toBe(true);
+    expect(screen.getByRole('textbox')).toHaveValue('What is this?');
+  });
+
+  it('submits the trimmed prompt with the browser frame on success and clears the input', async () => {
+    render(<AIInputBar />);
+
+    openGestureBar();
+    expect(screen.getByText(SPEECH_UNSUPPORTED_MESSAGE)).toBeInTheDocument();
+
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: '  What is on the table?  ' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(mocks.captureFrameDataUrl).toHaveBeenCalledWith(mocks.videoElement);
+      expect(mocks.analyzeVision).toHaveBeenCalledWith('What is on the table?', FRAME);
+    });
+    await waitFor(() => {
+      expect(screen.getByText('A red cube on the wall.')).toBeInTheDocument();
+    });
+    expect(screen.queryByText(SPEECH_UNSUPPORTED_MESSAGE)).toBeNull();
+    expect(input).toHaveValue('');
+  });
+
+  it('restores the draft, shows an error notice, and focuses the input on failure', async () => {
+    mocks.analyzeVision.mockRejectedValueOnce(new Error('Vision model not available\nstack'));
+    render(<AIInputBar />);
+
+    openGestureBar();
+    const input = screen.getByRole('textbox');
+    input.blur();
+    expect(input).not.toHaveFocus();
+
+    fireEvent.change(input, { target: { value: 'What is this?' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('Could not analyze the scene. Check the response and try again.')
+      ).toBeInTheDocument();
+    });
+    expect(input).toHaveValue('What is this?');
+    expect(screen.getByText('Scene analysis failed: Vision model not available')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(input).toHaveFocus();
+    });
+  });
+
+  it('captures a frame for the vision button in browser mode and omits the image in server mode', async () => {
+    const { unmount } = render(<AIInputBar />);
+
+    fireEvent.keyDown(window, { code: 'Space' });
+    fireEvent.click(screen.getByRole('button', { name: 'Analyze what the camera sees' }));
+
+    await waitFor(() => {
+      expect(mocks.captureFrameDataUrl).toHaveBeenCalledWith(mocks.videoElement);
+      expect(mocks.analyzeVision).toHaveBeenCalledWith('Describe what you see.', FRAME);
+    });
+    await waitFor(() => {
+      expect(screen.getByText('A red cube on the wall.')).toBeInTheDocument();
+    });
+
+    unmount();
+    resetStores();
+    vi.clearAllMocks();
+    mocks.analyzeVision.mockResolvedValue({
+      text: 'Server camera view.',
+      metadata: {},
+    });
+    useVisionStore.setState({ mode: 'server' });
+
+    render(<AIInputBar />);
+    fireEvent.keyDown(window, { code: 'Space' });
+    fireEvent.click(screen.getByRole('button', { name: 'Analyze what the camera sees' }));
+
+    await waitFor(() => {
+      expect(mocks.analyzeVision).toHaveBeenCalledWith('Describe what you see.', undefined);
+    });
+    expect(mocks.captureFrameDataUrl).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(screen.getByText('Server camera view.')).toBeInTheDocument();
+    });
+  });
+
+  it('stops active dictation and clears the input and notice on Escape', async () => {
+    installSpeech();
+    mocks.captureFrameDataUrl.mockReturnValueOnce(null);
+    render(<AIInputBar />);
+
+    openGestureBar();
+    const recognition = FakeSpeechRecognition.instances[0];
+    act(() => {
+      recognition.onresult?.(resultEvent([{ transcript: 'what is', isFinal: false }]));
+    });
+    expect(screen.getByRole('textbox')).toHaveValue('what is');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Analyze what the camera sees' }));
+    await waitFor(() => {
+      expect(screen.getByText(/camera frame isn't ready yet/i)).toBeInTheDocument();
+    });
+    expect(mocks.analyzeVision).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { code: 'Escape' });
+
+    expect(useAppStore.getState().askOpen).toBe(false);
+    expect(recognition.stopCalls).toBe(1);
+    expect(screen.getByText('SPACE TO ASK')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).toBeNull();
+
+    fireEvent.keyDown(window, { code: 'Space' });
+    expect(screen.getByRole('textbox')).toHaveValue('');
+    expect(screen.queryByText(/camera frame isn't ready yet/i)).toBeNull();
+  });
+
+  it('toggles the mic button between starting and stopping dictation', () => {
+    installSpeech();
+    render(<AIInputBar />);
+
+    fireEvent.keyDown(window, { code: 'Space' });
+
+    const startButton = screen.getByRole('button', { name: 'Start voice input' });
+    expect(startButton).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(startButton);
+
+    expect(FakeSpeechRecognition.instances).toHaveLength(1);
+    expect(FakeSpeechRecognition.instances[0].startCalls).toBe(1);
+    const stopButton = screen.getByRole('button', { name: 'Stop voice input' });
+    expect(stopButton).toHaveAttribute('aria-pressed', 'true');
+    expect(stopButton.className).toContain('active');
+
+    fireEvent.click(stopButton);
+
+    expect(FakeSpeechRecognition.instances[0].stopCalls).toBe(1);
+    const restartedButton = screen.getByRole('button', { name: 'Start voice input' });
+    expect(restartedButton).toHaveAttribute('aria-pressed', 'false');
+    expect(restartedButton.className).not.toContain('active');
+  });
+});
