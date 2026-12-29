@@ -54,6 +54,25 @@ describe('AI store askScene', () => {
     expect(state.chatHistory).toHaveLength(0);
   });
 
+  it('classifies WebSocket vision responses from metadata without duplicating chat history', () => {
+    useAIStore.getState().setLatestResponse({
+      query: 'What is that?',
+      response: 'A red cube.',
+      metadata: { analysisType: 'vision', model: 'llava:7b' },
+      timestamp: Date.now(),
+    });
+
+    const state = useAIStore.getState();
+    expect(state.latestResponse).toEqual(expect.objectContaining({
+      query: 'What is that?',
+      response: 'A red cube.',
+      analysisType: 'vision',
+    }));
+    expect(state.responseHistory[0]?.analysisType).toBe('vision');
+    expect(state.chatHistory).toHaveLength(0);
+    expect(state.isProcessing).toBe(false);
+  });
+
   it('clears processing and records a friendly error response on failure', async () => {
     analyzeVisionMock.mockRejectedValue(new Error('Vision model not available\n    at handler (route.ts:1)'));
 

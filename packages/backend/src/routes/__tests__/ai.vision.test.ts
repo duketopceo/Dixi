@@ -63,7 +63,7 @@ describe('AI Vision Analyze API', () => {
       .expect(200);
 
     expect(analyzeImageSpy).toHaveBeenCalledTimes(1);
-    expect(analyzeImageSpy).toHaveBeenCalledWith(EXPECTED_BASE64, 'What is on the wall?');
+    expect(analyzeImageSpy).toHaveBeenCalledWith(EXPECTED_BASE64, 'What is on the wall?', 'image/jpeg');
     expect(analyzeCurrentFrameSpy).not.toHaveBeenCalled();
     expect(axios.get).not.toHaveBeenCalled();
     expect(response.body.text).toBe('A person is waving at the camera.');
@@ -82,6 +82,8 @@ describe('AI Vision Analyze API', () => {
       .expect(200);
 
     expect(analyzeImageSpy).toHaveBeenCalledTimes(2);
+    expect(analyzeImageSpy).toHaveBeenNthCalledWith(1, 'iVBORw0KGgo=', undefined, 'image/png');
+    expect(analyzeImageSpy).toHaveBeenNthCalledWith(2, 'UklGRh4AAABXRUJQ', undefined, 'image/webp');
   });
 
   it('preserves prompt-only frame capture with context when no image is supplied', async () => {

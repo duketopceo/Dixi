@@ -203,7 +203,7 @@ describe('usePinchHoldAsk', () => {
     unmount();
   });
 
-  it('resets an in-progress hold when the menu opens and clears on unmount', () => {
+  it('suppresses a hold when the menu opens and clears an active hold timer on unmount', () => {
     const { unmount } = renderHook(() => usePinchHoldAsk());
 
     setTracking(hand('pinch'));
@@ -217,6 +217,7 @@ describe('usePinchHoldAsk', () => {
     advance(ASK_HOLD_MS);
     expect(openAskSpy).not.toHaveBeenCalled();
 
+    setTracking(hand('none'));
     setTracking(hand('pinch'));
     advance(300);
     unmount();

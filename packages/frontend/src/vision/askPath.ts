@@ -2,6 +2,9 @@
 // No timers or React here: callers feed tracking snapshots with an explicit clock.
 
 export const ASK_HOLD_MS = 700;
+// Tracking positions use normalized [-1, 1] axes. 0.06 is about 3% of the
+// viewport width (0.12 would be 6%), chosen to reject pinch drags while
+// tolerating tracking jitter during a deliberate hold.
 export const ASK_DRIFT_TOLERANCE = 0.06;
 
 export type AskHandSide = 'left' | 'right';

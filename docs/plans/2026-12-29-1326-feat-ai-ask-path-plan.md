@@ -52,8 +52,8 @@ Users interacting with projected scenes have no low-friction way to ask about wh
 
 #### Backend vision endpoint
 
-- R10. `POST /api/ai/vision/analyze` accepts an optional `image` data URL (`jpeg`, `png`, or `webp`; base64; at most 4,000,000 characters), an optional `prompt` string up to 1,000 characters, and an optional boolean `includeContext`. Invalid shapes return 400 with validation details.
-- R11. When a valid image is supplied, the route strips the data-URL prefix and uses the existing image analysis service with the prompt. It skips the legacy vision-service capture and context lookup. Without an image, the route preserves the existing frame-capture path.
+- R10. `POST /api/ai/vision/analyze` accepts an optional `image` data URL (`jpeg`, `png`, or `webp`; base64; full data URL at most 4,000,000 characters), an optional `prompt` string up to 1,000 characters, and an optional boolean `includeContext`. Invalid shapes return 400 with validation details.
+- R11. When a valid image is supplied, the route strips the data-URL prefix and uses the existing image analysis service with the prompt and validated MIME type. It skips the legacy vision-service capture and context lookup. Without an image, the route preserves the existing frame-capture path.
 - R12. The endpoint keeps the existing 10-per-minute vision rate limiter, returns 503 when the vision model is unavailable, broadcasts the existing `ai_response` WebSocket message, and returns JSON errors without stack traces. Image payloads are never logged.
 
 #### Verification and documentation
@@ -80,10 +80,10 @@ Users interacting with projected scenes have no low-friction way to ask about wh
 
 - The ask path applies only to the active scene (menu closed, calibration inactive); the launcher and calibration flows own their own gestures.
 - Either hand may open the ask bar. A hand pinching on a shape or drawing is occupied; the other hand pinching on empty space may still ask.
-- A 700 ms hold with movement tolerance of 0.06 normalized units is a deliberate hold, distinct from a pinch drag.
+- A 700 ms hold with movement tolerance of 0.06 normalized tracking units (positions in `[-1, 1]`, about 3% of the viewport width; 0.12 would be 6%) is a deliberate hold, distinct from a pinch drag.
 - Browser tracking mode captures the frame client-side from the tracker video element. Legacy server mode continues to rely on the Python vision service for frame capture.
 - Chrome, Edge, and Safari expose a Web Speech implementation; Firefox without it receives the typed fallback.
-- The 4,000,000-character image cap fits comfortably inside the backend's existing 10 MB JSON limit while covering a 640 px JPEG with a large margin.
+- The 4,000,000-character full image data URL cap fits comfortably inside the backend's existing 10 MB JSON limit while covering a 640 px JPEG with a large margin.
 - The public repo stays free of credentials and internal references; no new environment variables are required.
 
 ---
@@ -93,10 +93,10 @@ Users interacting with projected scenes have no low-friction way to ask about wh
 ### Key Technical Decisions
 
 - KTD1. **Per-hand scene occupancy contract.** A small interaction store holds `left` and `right` pinch occupancy. Shapes publishes occupancy when a hand holds a grabbed shape; Draw publishes occupancy while a hand is pinching to draw. Scenes update it during their existing tracking handler, and clear it on hand release, hand loss, scene change, and unmount. The hold detector consults it at pinch start and at every evaluation; once occupied during a pinch, that pinch stays suppressed until release.
-- KTD2. **Pure hold detector with a thin timer hook.** A framework-free detector models each hand as idle, holding on empty space, or suppressed/fired using gesture, position, time, and occupancy. A hook wires it to the tracking store and schedules one timer for the remaining hold time so the trigger does not depend on a tracking frame landing at exactly 700 ms. The hook resets on release, drift beyond tolerance, occupied space, menu open, calibration, ask already open, or editable focus.
+- KTD2. **Pure hold detector with a thin timer hook.** A framework-free detector models each hand as idle, holding on empty space, or suppressed/fired using gesture, position, time, and occupancy. A hook wires it to the tracking store and schedules one timer for the remaining hold time so the trigger does not depend on a tracking frame landing at exactly 700 ms. Release, drift beyond tolerance, and occupancy suppress the current pinch. While the menu is open, calibration is active, ask is already open, or focus is editable, the hook suppresses active pinches without resetting them, so a pinch held across a blocked state stays suppressed until release. Unmount clears timers and resets the detector.
 - KTD3. **Capture at submit only.** Frame capture is a standalone helper that accepts the tracker video element, checks readiness and dimensions, scales to at most 640 px wide, encodes JPEG at quality 0.8, and returns null on any failure. It runs only when submitting a question or pressing the vision button, never inside a tracking update or animation loop.
 - KTD4. **Typed Web Speech adapter.** A small speech module declares only the recognition surface it uses, feature-detects `SpeechRecognition` or `webkitSpeechRecognition`, maps common errors to human-readable messages, and returns a session handle for stop/toggle. It always returns null when unsupported so callers fall back to typing.
-- KTD5. **Validate at the route boundary and branch once.** Express-validator middleware validates type, allowlisted image MIME, base64 characters, decoded-size proxy, and prompt length before the handler runs. The handler has one branch: valid image means analyze the supplied base64 through the existing image analysis service; no image means the existing capture path. The vision rate limiter stays mounted on the route.
+- KTD5. **Validate at the route boundary and branch once.** Express-validator middleware validates type, allowlisted image MIME, base64 characters, the full data-URL length cap, and prompt length before the handler runs. The handler has one branch: valid image means analyze the supplied base64, prompt, and MIME type through the existing image analysis service; no image means the existing capture path. The vision rate limiter stays mounted on the route.
 - KTD6. **Store owns the request lifecycle.** The AI store gains a scene-question action that sets processing, calls the API service with prompt and optional image, records either a vision response or a friendly error response, clears processing, and returns success or failure. The component decides whether to keep or restore the draft and never surfaces stack traces or raw server details.
 - KTD7. **No new dependencies.** Use React, Zustand, axios, express-validator, and browser APIs already present. Canvas capture and speech detection are implemented in-repo with tests.
 
@@ -167,7 +167,7 @@ stateDiagram-v2
   Holding --> Idle: pinch released or hand lost
   Suppressed --> Idle: pinch released or hand lost
   Fired --> Idle: pinch released or hand lost
-  Idle --> Idle: reset from menu, calibration, or editable focus
+  Idle --> Idle: suppress active pinch on menu, calibration, bar open, or editable focus
 ```
 
 Mode and source behavior:
@@ -186,12 +186,12 @@ Mode and source behavior:
 - **Goal:** Let the vision endpoint accept a validated browser frame and answer from it while preserving the existing no-image behavior and rate limiting.
 - **Files:** `packages/backend/src/middleware/validation.ts`, `packages/backend/src/routes/ai.ts`, `packages/backend/src/routes/__tests__/ai.vision.test.ts` (new).
 - **Patterns:** Follow the existing express-validator arrays and `validate` middleware in `validation.ts`; follow the router style in `routes/ai.ts`; assemble the test app the way `projection.mapping.test.ts` mounts a router with supertest and mocks the WebSocket service registry.
-- **Approach:** Add a vision analysis validator requiring an optional strict data-URL pattern of `jpeg`, `png`, or `webp`, a base64 payload length cap of 4,000,000 characters, an optional trimmed prompt of 1 to 1,000 characters, and an optional boolean `includeContext`. Reject arrays, objects, and unrecognized image MIME types. In the route handler, read the validated fields; when an image is present, strip the data-URL prefix and call the existing public image analysis method with that base64 and prompt, skipping the legacy service context fetches. When no image is present, keep the current `analyzeCurrentFrame` flow and context handling unchanged. Preserve the `visionLimiter` middleware, availability check, response shape, WebSocket broadcast, and generic JSON error handling. Do not log image data.
+- **Approach:** Add a vision analysis validator requiring an optional strict data-URL pattern of `jpeg`, `png`, or `webp`, a full data-URL length cap of 4,000,000 characters (including the prefix), an optional trimmed prompt of 1 to 1,000 characters, and an optional boolean `includeContext`. Reject arrays, objects, and unrecognized image MIME types. In the route handler, read the validated fields; when an image is present, strip the data-URL prefix and call the existing public image analysis method with that base64, prompt, and validated MIME type, skipping the legacy service context fetches. When no image is present, keep the current `analyzeCurrentFrame` flow and context handling unchanged. Preserve the `visionLimiter` middleware, availability check, response shape, WebSocket broadcast, and generic JSON error handling. Do not log image data.
 - **Test Scenarios:**
-  - Valid JPEG data URL and prompt: returns 200, calls image analysis once with the exact base64 payload and prompt, and does not call the frame-capture path or legacy HTTP service.
+  - Valid JPEG data URL and prompt: returns 200, calls image analysis once with the exact base64 payload, prompt, and validated MIME type, and does not call the frame-capture path or legacy HTTP service.
   - Valid prompt with no image: calls the frame-capture analysis path with the provided prompt and preserves context behavior.
   - Optional `includeContext` omitted or boolean: accepted; non-boolean, array, or object: 400 with validation details and no analysis call.
-  - Malformed image values (plain text, missing base64 marker, unsupported MIME such as SVG, invalid base64 characters, over 4,000,000 characters): 400 and no analysis call.
+  - Malformed image values (plain text, missing base64 marker, unsupported MIME such as SVG, invalid base64 characters, full data URL over 4,000,000 characters): 400 and no analysis call.
   - Prompt empty, whitespace only, non-string, or over 1,000 characters: 400 and no analysis call.
   - Vision model unavailable: 503 and neither analysis method called.
   - Image analysis rejects: 500 JSON error; response contains no stack trace and never logs the image string.
@@ -206,7 +206,7 @@ Mode and source behavior:
 - **Approach:** Capture helper accepts the tracker video element (typed as the browser video element or null), returns null when the element is missing, not ready, or has zero dimensions, scales proportionally to a 640 px maximum width, draws into an offscreen-created canvas, encodes JPEG at 0.8, and returns null on any exception or empty result. Speech adapter feature-detects the constructor on the window, configures single-utterance recognition with interim results and browser language, forwards interim and final transcript text, maps permission, no-speech, network, and unsupported errors to concise human-readable messages, calls an end callback on session end, and exposes stop. It returns null when unsupported.
 - **Test Scenarios:**
   - Capture with null video, readyState below 2, or zero dimensions: returns null and never calls canvas encoding.
-  - Capture of a 1280x720 ready video: draws scaled 640x360 region and returns the canvas JPEG data URL; portrait 720x1280 scales to 360x640; a video narrower than 640 is not upscaled.
+  - Capture of a 1280x720 ready video: draws scaled 640x360 region and returns the canvas JPEG data URL; portrait 720x1280 scales to 640x1138; a video narrower than 640 is not upscaled.
   - Capture when canvas context, draw, or encoding throws: returns null.
   - Speech unsupported: feature detection returns false and the start helper returns null.
   - Speech supported: start configures interim results and language, an interim event calls the interim callback, a final event calls the transcript callback with trimmed text, and stop delegates to recognition stop.
@@ -233,13 +233,13 @@ Mode and source behavior:
 - **Goal:** Open the ask bar only for a deliberate pinch-hold on empty space, with suppression for scene interactions and blocking UI states.
 - **Files:** `packages/frontend/src/vision/askPath.ts` (new), `packages/frontend/src/hooks/usePinchHoldAsk.ts` (new), `packages/frontend/src/components/GestureShapes.tsx`, `packages/frontend/src/scenes/DrawScene.tsx`, `packages/frontend/src/vision/__tests__/askPath.test.ts` (new), `packages/frontend/src/hooks/__tests__/usePinchHoldAsk.test.tsx` (new).
 - **Patterns:** Keep detection pure and clock-injected for tests; use the existing tracking store `HandData` shape (`detected`, `gesture`, `position.x/y`); update occupancy inside the scenes' existing tracking effects, not in new polling loops.
-- **Approach:** Implement a per-hand state machine with a 700 ms hold threshold and 0.06 normalized-unit drift tolerance. A pinch starts holding only when not occupied; occupancy or drift at any later evaluation suppresses the rest of that pinch; firing happens once and stays fired until release. The hook subscribes to tracking frames and ask/menu/calibration state, schedules one timeout per active hold to evaluate at the 700 ms mark against the latest hand snapshot and occupancy, and calls open with gesture source only when all guards allow it. Reset the detector whenever the bar opens, the menu opens, calibration starts, or focus is editable. Shapes publishes per-hand occupancy when that hand is holding a grabbed shape; Draw publishes occupancy while a hand is pinching to draw; both clear occupancy on release, hand loss, and unmount.
+- **Approach:** Implement a per-hand state machine with a 700 ms hold threshold and 0.06 drift tolerance in normalized tracking coordinates (`[-1, 1]`, about 3% of the viewport width). A pinch starts holding only when not occupied; occupancy or drift at any later evaluation suppresses the rest of that pinch; firing happens once and stays fired until release. The hook subscribes to tracking frames and ask/menu/calibration state, schedules one timeout per active hold to evaluate at the 700 ms mark against the latest hand snapshot and occupancy, and calls open with gesture source only when all guards allow it. When the bar opens, the menu opens, calibration starts, or focus becomes editable, the hook suppresses active pinches without resetting them so a held pinch cannot re-arm after the block clears; release resets that hand, and unmount clears all timers. Shapes publishes per-hand occupancy when that hand is holding a grabbed shape; Draw publishes occupancy while a hand is pinching to draw; both clear occupancy on release, hand loss, and unmount.
 - **Test Scenarios:**
   - Empty-space pinch held for 699 ms: no trigger; at 700 ms exactly one trigger for that hand; holding longer stays fired and does not retrigger.
   - Pinch released before 700 ms then re-pinched: timer restarts and triggers at 700 ms from the new pinch.
   - Pinch starts while occupied: no trigger regardless of duration; releasing and pinching empty space triggers normally.
   - Pinch starts on empty space, occupancy becomes true before 700 ms: suppressed for the rest of that pinch even if occupancy clears while still pinching.
-  - Drift beyond 0.06 before 700 ms: suppressed for that pinch; drift below tolerance still triggers.
+  - Drift beyond 0.06 tracking units before 700 ms: suppressed for that pinch; drift below tolerance still triggers.
   - Hand disappears mid-hold: no trigger.
   - Hook with menu open, calibration active, bar already open, or an input focused: opening with gesture source is never called.
   - Hook with tracking updates and fake timers: a valid empty-space hold triggers open with gesture source once.

@@ -2,13 +2,27 @@ import { create } from 'zustand';
 import { apiService } from '../services/api';
 import { useTrackingStore } from './trackingStore';
 
+type AIAnalysisType = 'gesture' | 'continuous' | 'query' | 'vision' | 'error';
+
+const AI_ANALYSIS_TYPES: readonly AIAnalysisType[] = [
+  'gesture',
+  'continuous',
+  'query',
+  'vision',
+  'error',
+];
+
+function isAnalysisType(value: unknown): value is AIAnalysisType {
+  return typeof value === 'string' && (AI_ANALYSIS_TYPES as readonly string[]).includes(value);
+}
+
 interface AIResponse {
   query: string;
   response: string;
   metadata?: any;
   timestamp: number;
   streaming?: boolean;
-  analysisType?: 'gesture' | 'continuous' | 'query' | 'vision' | 'error';
+  analysisType?: AIAnalysisType;
 }
 
 interface ChatMessage {
@@ -68,9 +82,17 @@ export const useAIStore = create<AIStore>((set, get) => ({
   autoAnalysisInterval: 10000, // 10 seconds default
   
   setLatestResponse: (response) => {
-    const isStreaming = response.streaming === true;
-    const finalResponse = {
-      ...response,
+    const metadataAnalysisType = response.metadata?.analysisType;
+    const analysisType =
+      response.analysisType ??
+      (isAnalysisType(metadataAnalysisType) ? metadataAnalysisType : undefined);
+    const normalizedResponse: AIResponse =
+      analysisType && analysisType !== response.analysisType
+        ? { ...response, analysisType }
+        : response;
+    const isStreaming = normalizedResponse.streaming === true;
+    const finalResponse: AIResponse = {
+      ...normalizedResponse,
       streaming: false
     };
     
@@ -82,7 +104,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
                              finalResponse.response;
       
       return {
-        latestResponse: isStreaming ? { ...response, response: state.streamingText } : finalResponse,
+        latestResponse: isStreaming ? { ...normalizedResponse, response: state.streamingText } : finalResponse,
         responseHistory: isStreaming 
           ? state.responseHistory 
           : [...state.responseHistory.slice(-9), finalResponse],

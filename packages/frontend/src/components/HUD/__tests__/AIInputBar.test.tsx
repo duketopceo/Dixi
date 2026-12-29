@@ -440,6 +440,157 @@ describe('AIInputBar', () => {
     expect(screen.queryByText(/camera frame isn't ready yet/i)).toBeNull();
   });
 
+  it('rejects an overlong scene question before capture and preserves the draft', async () => {
+    render(<AIInputBar />);
+    openGestureBar();
+
+    const input = screen.getByRole('textbox');
+    const longQuestion = 'a'.repeat(1001);
+    fireEvent.change(input, { target: { value: longQuestion } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(screen.getByText(/1,000 characters or fewer/i)).toBeInTheDocument();
+    });
+    expect(mocks.captureFrameDataUrl).not.toHaveBeenCalled();
+    expect(mocks.analyzeVision).not.toHaveBeenCalled();
+    expect(input).toHaveValue(longQuestion);
+  });
+
+  it('sends a scene question at the 1,000-character limit', async () => {
+    render(<AIInputBar />);
+    openGestureBar();
+
+    const input = screen.getByRole('textbox');
+    const allowedQuestion = 'b'.repeat(1000);
+    fireEvent.change(input, { target: { value: allowedQuestion } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(mocks.analyzeVision).toHaveBeenCalledWith(allowedQuestion, FRAME);
+    });
+    expect(mocks.captureFrameDataUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops active dictation when a typed scene question is manually submitted', async () => {
+    installSpeech();
+    render(<AIInputBar />);
+    openGestureBar();
+
+    const recognition = FakeSpeechRecognition.instances[0];
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: 'What is this?' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    expect(recognition.stopCalls).toBe(1);
+    await waitFor(() => {
+      expect(mocks.analyzeVision).toHaveBeenCalledWith('What is this?', FRAME);
+    });
+  });
+
+  it('ignores a scene response completion after Escape and reopen', async () => {
+    let rejectRequest: (reason?: unknown) => void = () => undefined;
+    mocks.analyzeVision.mockImplementationOnce(
+      () => new Promise((_resolve, reject) => {
+        rejectRequest = reject;
+      })
+    );
+    render(<AIInputBar />);
+    openGestureBar();
+
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: 'Old scene question' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => {
+      expect(mocks.analyzeVision).toHaveBeenCalledWith('Old scene question', FRAME);
+    });
+
+    fireEvent.keyDown(window, { code: 'Escape' });
+    fireEvent.keyDown(window, { code: 'Space' });
+    const reopenedInput = screen.getByRole('textbox');
+
+    await act(async () => {
+      rejectRequest(new Error('late scene failure'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(useAIStore.getState().isProcessing).toBe(false);
+    });
+
+    expect(reopenedInput).toHaveValue('');
+    expect(
+      screen.queryByText('Could not analyze the scene. Check the response and try again.')
+    ).toBeNull();
+  });
+
+  it('ignores a text query failure after Escape and reopen', async () => {
+    let rejectRequest: (reason?: unknown) => void = () => undefined;
+    mocks.sendAIQuery.mockImplementationOnce(
+      () => new Promise((_resolve, reject) => {
+        rejectRequest = reject;
+      })
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<AIInputBar />);
+    fireEvent.keyDown(window, { code: 'Space' });
+
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: 'Old text question' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => {
+      expect(mocks.sendAIQuery).toHaveBeenCalledWith('Old text question', {});
+    });
+
+    fireEvent.keyDown(window, { code: 'Escape' });
+    fireEvent.keyDown(window, { code: 'Space' });
+    const reopenedInput = screen.getByRole('textbox');
+
+    await act(async () => {
+      rejectRequest(new Error('late text failure'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(useAIStore.getState().isProcessing).toBe(false);
+    });
+
+    expect(reopenedInput).toHaveValue('');
+    expect(
+      screen.queryByText('Could not send the question. Check the backend and try again.')
+    ).toBeNull();
+  });
+
+  it('ignores a tracking failure after Escape and reopen', async () => {
+    let rejectRequest: (reason?: unknown) => void = () => undefined;
+    mocks.analyzeTracking.mockImplementationOnce(
+      () => new Promise((_resolve, reject) => {
+        rejectRequest = reject;
+      })
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<AIInputBar />);
+    fireEvent.keyDown(window, { code: 'Space' });
+    fireEvent.click(screen.getByRole('button', { name: 'Analyze current scene with tracking' }));
+    expect(mocks.analyzeTracking).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(window, { code: 'Escape' });
+    fireEvent.keyDown(window, { code: 'Space' });
+
+    await act(async () => {
+      rejectRequest(new Error('late tracking failure'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(useAIStore.getState().isProcessing).toBe(false);
+    });
+
+    expect(
+      screen.queryByText('Could not analyze the scene. Check the response and try again.')
+    ).toBeNull();
+  });
+
   it('toggles the mic button between starting and stopping dictation', () => {
     installSpeech();
     render(<AIInputBar />);

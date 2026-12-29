@@ -14,9 +14,12 @@ import { usePinchHoldAsk } from '../../hooks/usePinchHoldAsk';
 import './AIInputBar.css';
 
 const VISION_DEFAULT_PROMPT = 'Describe what you see.';
+const MAX_SCENE_PROMPT_LENGTH = 1000;
 const CAMERA_NOT_READY_MESSAGE =
   "Camera frame isn't ready yet. Wait for the camera to start, then try again.";
 const SCENE_FAILED_MESSAGE = 'Could not analyze the scene. Check the response and try again.';
+const SCENE_PROMPT_TOO_LONG_MESSAGE =
+  'Scene questions must be 1,000 characters or fewer. Shorten your question and try again.';
 const TEXT_QUERY_FAILED_MESSAGE = 'Could not send the question. Check the backend and try again.';
 const LISTENING_MESSAGE = 'Listening... Speak your question, or type below.';
 
@@ -49,6 +52,7 @@ const AIInputBar: React.FC = () => {
   const autoAnalysisIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const dictationSessionRef = useRef<DictationSession | null>(null);
   const dictationTokenRef = useRef(0);
+  const askSessionTokenRef = useRef(0);
 
   const {
     isProcessing,
@@ -80,7 +84,12 @@ const AIInputBar: React.FC = () => {
 
       const preserveDraft = options?.preserveDraft === true;
       setNotice(null);
+      if (Array.from(prompt).length > MAX_SCENE_PROMPT_LENGTH) {
+        setNotice(SCENE_PROMPT_TOO_LONG_MESSAGE);
+        return;
+      }
 
+      const sessionToken = askSessionTokenRef.current;
       let image: string | undefined;
       if (useVisionStore.getState().mode === 'browser') {
         const frame = captureFrameDataUrl(browserTrackingSource.videoElement);
@@ -92,6 +101,7 @@ const AIInputBar: React.FC = () => {
       }
 
       const success = await useAIStore.getState().askScene(prompt, image);
+      if (askSessionTokenRef.current !== sessionToken || !useAppStore.getState().askOpen) return;
       if (success) {
         if (!preserveDraft) {
           setInput('');
@@ -112,12 +122,14 @@ const AIInputBar: React.FC = () => {
     const query = rawQuery.trim();
     if (!query || useAIStore.getState().isProcessing) return;
 
+    const sessionToken = askSessionTokenRef.current;
     setNotice(null);
     setInput('');
     try {
       await useAIStore.getState().sendQueryWithTracking(query, true);
     } catch (error) {
       console.error('Failed to send query:', error);
+      if (askSessionTokenRef.current !== sessionToken || !useAppStore.getState().askOpen) return;
       setInput(query);
       setNotice(TEXT_QUERY_FAILED_MESSAGE);
     }
@@ -198,6 +210,7 @@ const AIInputBar: React.FC = () => {
         app.openAsk('keyboard');
       }
       if (e.code === 'Escape' && app.askOpen) {
+        askSessionTokenRef.current += 1;
         stopDictation();
         setInput('');
         setNotice(null);
@@ -211,6 +224,7 @@ const AIInputBar: React.FC = () => {
 
   useEffect(() => {
     if (!askOpen) {
+      askSessionTokenRef.current += 1;
       stopDictation();
       setInput('');
       setNotice(null);
@@ -227,6 +241,7 @@ const AIInputBar: React.FC = () => {
     }
 
     return () => {
+      askSessionTokenRef.current += 1;
       stopDictation();
     };
   }, [askOpen, askSource, startListening, stopDictation]);
@@ -268,12 +283,13 @@ const AIInputBar: React.FC = () => {
   const submitCurrentInput = useCallback(async () => {
     const prompt = input.trim();
     if (!prompt || useAIStore.getState().isProcessing) return;
+    stopDictation();
     if (useAppStore.getState().askSource === 'gesture') {
       await submitSceneQuestion(prompt);
     } else {
       await submitTextQuery(prompt);
     }
-  }, [input, submitSceneQuestion, submitTextQuery]);
+  }, [input, stopDictation, submitSceneQuestion, submitTextQuery]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -294,12 +310,15 @@ const AIInputBar: React.FC = () => {
 
   const handleAnalyzeTracking = async () => {
     if (useAIStore.getState().isProcessing) return;
+    const sessionToken = askSessionTokenRef.current;
     setNotice(null);
     try {
       await useAIStore.getState().analyzeTracking(input.trim() || undefined);
+      if (askSessionTokenRef.current !== sessionToken || !useAppStore.getState().askOpen) return;
       setInput('');
     } catch (error) {
       console.error('Failed to analyze tracking:', error);
+      if (askSessionTokenRef.current !== sessionToken || !useAppStore.getState().askOpen) return;
       setNotice(SCENE_FAILED_MESSAGE);
     }
   };

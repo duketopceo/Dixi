@@ -162,8 +162,11 @@ router.post('/vision/analyze', visionLimiter, validateVisionAnalyze, async (req:
       }
     }
     
+    const imageMimeType = hasSuppliedImage
+      ? /^data:([^;]+);base64,/.exec(image)?.[1] ?? 'image/jpeg'
+      : 'image/jpeg';
     const response = hasSuppliedImage
-      ? await aiService.analyzeImage(image.slice(image.indexOf(',') + 1), prompt)
+      ? await aiService.analyzeImage(image.slice(image.indexOf(',') + 1), prompt, imageMimeType)
       : await aiService.analyzeCurrentFrame(prompt, context);
 
     // Broadcast AI response via WebSocket

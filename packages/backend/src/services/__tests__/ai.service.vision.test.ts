@@ -336,7 +336,70 @@ describe('AIService - Vision Tests', () => {
     });
   });
 
-  describe('F. isVisionModelAvailable', () => {
+  describe('F. analyzeImage MIME type forwarding', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it.each(['image/png', 'image/webp'])('should forward %s to Gemini inlineData', async (mimeType) => {
+      const service = createAIServiceWithEnv({
+        AI_PROVIDER: 'gemini',
+        GEMINI_API_KEY: 'test-key',
+        CLOUD_MODEL: 'gemini-test',
+      });
+      const postSpy = jest.spyOn(axios, 'post').mockResolvedValueOnce({
+        data: {
+          candidates: [{ content: { parts: [{ text: 'Image describes a red cube.' }] } }],
+        },
+      });
+
+      const response = await service.analyzeImage('BASE64_PAYLOAD', 'What is this?', mimeType);
+
+      expect(response.text).toBe('Image describes a red cube.');
+      expect(postSpy).toHaveBeenCalledWith(
+        expect.stringContaining('models/gemini-test:generateContent'),
+        expect.objectContaining({
+          contents: [{
+            parts: [
+              { text: 'What is this?' },
+              { inlineData: { mimeType, data: 'BASE64_PAYLOAD' } },
+            ],
+          }],
+        }),
+        expect.objectContaining({ headers: { 'x-goog-api-key': 'test-key' } })
+      );
+    });
+
+    it('should keep image/jpeg for legacy captures that omit a MIME type', async () => {
+      const service = createAIServiceWithEnv({
+        AI_PROVIDER: 'gemini',
+        GEMINI_API_KEY: 'test-key',
+        CLOUD_MODEL: 'gemini-test',
+      });
+      const postSpy = jest.spyOn(axios, 'post').mockResolvedValueOnce({
+        data: {
+          candidates: [{ content: { parts: [{ text: 'Legacy capture.' }] } }],
+        },
+      });
+
+      await service.analyzeImage('LEGACY_PAYLOAD', 'Describe the scene.');
+
+      expect(postSpy).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          contents: [{
+            parts: [
+              { text: 'Describe the scene.' },
+              { inlineData: { mimeType: 'image/jpeg', data: 'LEGACY_PAYLOAD' } },
+            ],
+          }],
+        }),
+        expect.any(Object)
+      );
+    });
+  });
+
+  describe('G. isVisionModelAvailable', () => {
     let service: AIService;
 
     beforeEach(() => {

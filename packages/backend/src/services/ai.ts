@@ -729,7 +729,11 @@ export class AIService {
    * Gemini vision analysis
    * Analyzes images using Gemini's multimodal capabilities
    */
-  private async analyzeImageGemini(imageBase64: string, prompt?: string): Promise<InferenceResponse> {
+  private async analyzeImageGemini(
+    imageBase64: string,
+    prompt?: string,
+    mimeType: string = 'image/jpeg'
+  ): Promise<InferenceResponse> {
     const startTime = Date.now();
 
     if (!this.geminiApiKey) {
@@ -754,7 +758,7 @@ export class AIService {
               },
               {
                 inlineData: {
-                  mimeType: 'image/jpeg',
+                  mimeType,
                   data: imageBase64
                 }
               }
@@ -831,14 +835,18 @@ Rules:
   }
 
   // Analyze an image using the vision model (llava)
-  async analyzeImage(imageBase64: string, prompt?: string): Promise<InferenceResponse> {
+  async analyzeImage(
+    imageBase64: string,
+    prompt?: string,
+    mimeType: string = 'image/jpeg'
+  ): Promise<InferenceResponse> {
     const analysisPrompt = prompt || 
       "Describe what you see in this image. Focus on any people, gestures, and what they might be doing. Be brief (2-3 sentences).";
 
     // Try Gemini first if configured, fall back to Ollama
     if (this.aiProvider === 'gemini' && this.geminiApiKey) {
       try {
-        return await this.analyzeImageGemini(imageBase64, prompt);
+        return await this.analyzeImageGemini(imageBase64, prompt, mimeType);
       } catch (geminiError: any) {
         logger.warn('Gemini vision analysis failed, falling back to Ollama:', geminiError.message);
         // Continue to Ollama fallback below
