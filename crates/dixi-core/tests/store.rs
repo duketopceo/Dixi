@@ -208,6 +208,41 @@ fn invalid_settings_fall_back_to_defaults_with_warning() {
 }
 
 #[test]
+fn invalid_settings_are_quarantined_and_defaults_are_rewritten() {
+    let dir = TestDir::new("settings-repair");
+    let store = Store::new(dir.path());
+    fs::write(store.settings_path(), "fps_cap = 0\n").expect("write out of range");
+
+    let loaded = store.load_settings();
+    let SettingsLoad::Defaulted { settings, warning } = loaded else {
+        panic!("invalid settings must load defaults");
+    };
+    assert_eq!(settings, Settings::default());
+    let warning = warning.expect("repair warning");
+    assert!(warning.contains("quarantined"), "{warning}");
+
+    let reloaded = store.load_settings();
+    assert!(matches!(&reloaded, SettingsLoad::Loaded(value) if value == &Settings::default()));
+    assert_eq!(reloaded.warning(), None);
+    assert!(store.settings_path().exists());
+
+    let quarantined: Vec<PathBuf> = fs::read_dir(dir.path())
+        .expect("read config root")
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("settings.toml.corrupt-"))
+        })
+        .collect();
+    assert_eq!(quarantined.len(), 1);
+    assert_eq!(
+        fs::read_to_string(&quarantined[0]).expect("read quarantine"),
+        "fps_cap = 0\n"
+    );
+}
+
+#[test]
 fn calibration_round_trip_preserves_points_homography_and_camera_id() {
     let dir = TestDir::new("calibration-roundtrip");
     let store = Store::new(dir.path());

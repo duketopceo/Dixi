@@ -7,6 +7,9 @@ pub mod hand;
 pub mod models;
 pub mod runtime;
 
+#[cfg(test)]
+pub(crate) static MODEL_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub use camera::{
     CameraBackend, CameraDescriptor, CameraSource, CaptureConfig, CaptureEvent, CaptureService,
     CaptureState, DEFAULT_RECONNECT_INTERVAL, DEFAULT_TARGET_FPS, DeviceClaim, EventStream,

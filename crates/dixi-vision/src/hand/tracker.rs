@@ -5,6 +5,7 @@ use std::sync::Arc;
 use dixi_core::gesture::{CursorSample, HandCursorState};
 use dixi_core::landmarks::{LANDMARK_COUNT, Landmark, PINKY_MCP, THUMB_MCP, WRIST};
 use dixi_core::scene::Hand;
+use tracing::warn;
 
 use super::palm;
 use super::{HandError, landmark};
@@ -205,17 +206,47 @@ impl HandTracker {
     }
 
     /// Runs palm detection and landmarks on a frame, then updates tracking.
+    ///
+    /// Any failed frame clears existing associations so the next valid frame
+    /// starts with fresh identities and smoothing state.
     pub fn detect(&mut self, frame: &Frame) -> Result<Vec<TrackedHand>, HandError> {
+        if let Err(error) = validate_frame(frame) {
+            return Err(self.fail(error));
+        }
         let palm_input = palm::preprocess(frame);
-        let outputs = self.palm_model.run(&palm_input.data)?;
-        let candidates = palm::decode_outputs(&outputs, &palm_input)?;
+        let outputs = match self.palm_model.run(&palm_input.data) {
+            Ok(outputs) => outputs,
+            Err(error) => return Err(self.fail(error.into())),
+        };
+        let candidates = match palm::decode_outputs(&outputs, &palm_input) {
+            Ok(candidates) => candidates,
+            Err(error) => return Err(self.fail(error)),
+        };
+        self.detect_candidates(frame, candidates)
+    }
+
+    fn detect_candidates(
+        &mut self,
+        frame: &Frame,
+        candidates: Vec<palm::PalmCandidate>,
+    ) -> Result<Vec<TrackedHand>, HandError> {
         let mut detections = Vec::new();
         for candidate in candidates {
             if detections.len() >= MAX_HANDS {
                 break;
             }
-            let Some(pose) = landmark::detect(&self.landmark_model, frame, &candidate)? else {
-                continue;
+            let pose = match landmark::detect(&self.landmark_model, frame, &candidate) {
+                Ok(Some(pose)) => pose,
+                Ok(None) => continue,
+                Err(HandError::Geometry { reason }) => {
+                    warn!(
+                        model = %ModelId::HandLandmarks,
+                        %reason,
+                        "skipping palm candidate with invalid crop geometry"
+                    );
+                    continue;
+                }
+                Err(error) => return Err(self.fail(error)),
             };
             let Some(handedness) = geometric_handedness(&pose.landmarks) else {
                 continue;
@@ -228,6 +259,11 @@ impl HandTracker {
             });
         }
         Ok(self.track_detections(detections))
+    }
+
+    fn fail(&mut self, error: HandError) -> HandError {
+        self.reset();
+        error
     }
 
     /// Associates decoded observations with existing tracks and emits hand state.
@@ -339,5 +375,67 @@ const fn label_index(hand: Hand) -> usize {
     match hand {
         Hand::Left => 0,
         Hand::Right => 1,
+    }
+}
+
+fn validate_frame(frame: &Frame) -> Result<(), HandError> {
+    if frame.width == 0 || frame.height == 0 {
+        return Err(HandError::InvalidFrame {
+            reason: format!(
+                "frame dimensions {}x{} must be non-zero",
+                frame.width, frame.height
+            ),
+        });
+    }
+    let expected = usize::try_from(frame.width)
+        .ok()
+        .and_then(|width| {
+            usize::try_from(frame.height)
+                .ok()
+                .and_then(|height| width.checked_mul(height))
+        })
+        .and_then(|pixels| pixels.checked_mul(3));
+    match expected {
+        Some(expected) if expected == frame.rgb.len() => Ok(()),
+        Some(expected) => Err(HandError::InvalidFrame {
+            reason: format!(
+                "expected {expected} RGB bytes for {}x{}, found {}",
+                frame.width,
+                frame.height,
+                frame.rgb.len()
+            ),
+        }),
+        None => Err(HandError::InvalidFrame {
+            reason: format!("frame dimensions {}x{} overflow", frame.width, frame.height),
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use dixi_core::settings::ExecutionProvider;
+
+    use super::*;
+
+    #[test]
+    fn invalid_candidate_geometry_is_skipped_without_failing_frame() {
+        let _serial = crate::MODEL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let runtime = Runtime::new(ExecutionProvider::Cpu).expect("cpu runtime");
+        let mut tracker =
+            HandTracker::new(&runtime, TrackerConfig::default()).expect("hand tracker");
+        let frame = Frame::new(8, 8, vec![0_u8; 8 * 8 * 3], 0, Instant::now()).expect("frame");
+        let candidate = palm::PalmCandidate {
+            bbox: [f32::NAN; 4],
+            landmarks: [[f32::NAN; 2]; 7],
+            score: 0.9,
+        };
+        let hands = tracker
+            .detect_candidates(&frame, vec![candidate])
+            .expect("geometry failure belongs to one candidate");
+        assert!(hands.is_empty());
     }
 }

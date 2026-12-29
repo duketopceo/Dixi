@@ -1,9 +1,11 @@
 mod hand_fixtures;
 
+use std::time::Instant;
+
 use dixi_core::gesture::Gesture;
 use dixi_core::landmarks::{INDEX_TIP, Landmark};
 use dixi_core::scene::Hand;
-use dixi_vision::{HandDetection, HandTracker, TrackedHand, TrackerConfig};
+use dixi_vision::{Frame, HandDetection, HandError, HandTracker, TrackedHand, TrackerConfig};
 
 use hand_fixtures::{
     cpu_tracker, fixture_detection, fixture_landmarks, hand_label, load_fixtures, load_frame,
@@ -217,4 +219,31 @@ fn mirrored_capture_swaps_geometric_handedness() {
     assert_eq!(hands.len(), 1);
     assert_eq!(hands[0].hand, Hand::Right);
     assert!(HandTracker::config(&tracker).mirrored);
+}
+
+#[test]
+fn failed_frame_clears_associations_before_the_next_frame() {
+    let fixtures = load_fixtures();
+    let fixture = &fixtures.images["pointing_up.jpg"];
+    let detection = fixture_detection(&fixture.onnx_hands[0]);
+    let mut tracker = cpu_tracker(TrackerConfig::default());
+    let first = tracker.track_detections(vec![detection.clone()]);
+    assert_eq!(first.len(), 1);
+    let first_id = first[0].id;
+
+    let malformed = Frame {
+        width: 4,
+        height: 4,
+        rgb: vec![0_u8; 3],
+        sequence: 1,
+        captured_at: Instant::now(),
+    };
+    let error = tracker
+        .detect(&malformed)
+        .expect_err("malformed frame must fail");
+    assert!(matches!(error, HandError::InvalidFrame { .. }));
+
+    let recovered = tracker.track_detections(vec![detection]);
+    assert_eq!(recovered.len(), 1);
+    assert_ne!(recovered[0].id, first_id);
 }

@@ -1,8 +1,9 @@
 //! File store for settings and calibration records.
 //!
 //! The store receives an explicit root directory. Writes are atomic through a
-//! temporary sibling file and rename. Invalid calibration files are renamed to
-//! a `.corrupt-<timestamp>` sibling instead of being deleted.
+//! temporary sibling file and rename. Invalid calibration and settings files
+//! are renamed to a `.corrupt-<timestamp>` sibling instead of being deleted.
+//! Invalid settings are replaced with validated defaults after quarantine.
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -158,7 +159,7 @@ impl CalibrationFile {
 pub enum SettingsLoad {
     /// Settings parsed and validated from `settings.toml`.
     Loaded(Settings),
-    /// Defaults were used; a warning is present when a file existed but was rejected.
+    /// Defaults were used; a warning describes any rejected file and repair.
     Defaulted {
         settings: Settings,
         warning: Option<String>,
@@ -305,21 +306,36 @@ impl Store {
         match toml::from_str::<Settings>(&text) {
             Ok(settings) => match settings.validate() {
                 Ok(()) => SettingsLoad::Loaded(settings),
-                Err(err) => SettingsLoad::Defaulted {
-                    settings: Settings::default(),
-                    warning: Some(format!(
-                        "warning: ignoring invalid {} ({err}); using default settings",
-                        path.display()
-                    )),
-                },
+                Err(err) => self.repair_invalid_settings(&path, err.to_string()),
             },
-            Err(err) => SettingsLoad::Defaulted {
-                settings: Settings::default(),
-                warning: Some(format!(
-                    "warning: ignoring unreadable {} ({err}); using default settings",
-                    path.display()
-                )),
+            Err(err) => self.repair_invalid_settings(&path, err.to_string()),
+        }
+    }
+
+    fn repair_invalid_settings(&self, path: &Path, reason: String) -> SettingsLoad {
+        let defaults = Settings::default();
+        let target = quarantine_path(path, unix_ms());
+        let warning = match fs::rename(path, &target) {
+            Ok(()) => match self.save_settings(&defaults) {
+                Ok(()) => format!(
+                    "warning: ignoring invalid {} ({reason}); quarantined to {} and restored defaults",
+                    path.display(),
+                    target.display()
+                ),
+                Err(error) => format!(
+                    "warning: ignoring invalid {} ({reason}); quarantined to {} but could not rewrite defaults: {error}",
+                    path.display(),
+                    target.display()
+                ),
             },
+            Err(error) => format!(
+                "warning: ignoring invalid {} ({reason}); using defaults; quarantine failed: {error}",
+                path.display()
+            ),
+        };
+        SettingsLoad::Defaulted {
+            settings: defaults,
+            warning: Some(warning),
         }
     }
 

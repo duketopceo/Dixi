@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use dixi_core::settings::ExecutionProvider;
@@ -152,15 +153,35 @@ pub enum RuntimeError {
     },
 }
 
+impl RuntimeError {
+    /// Whether a failed inference is worth retrying on a rebuilt session.
+    #[must_use]
+    pub const fn is_healable(&self) -> bool {
+        matches!(
+            self,
+            RuntimeError::Inference { .. }
+                | RuntimeError::Output { .. }
+                | RuntimeError::SessionLock { .. }
+        )
+    }
+}
+
+struct SessionState {
+    session: Session,
+    provider: ResolvedProvider,
+}
+
 /// A loaded and warmed ONNX session for one embedded model.
 pub struct LoadedModel {
     model: ModelId,
-    provider: ResolvedProvider,
+    environment: &'static Environment,
     input_shape: Vec<usize>,
     inputs: Vec<String>,
     outputs: Vec<String>,
-    session: Mutex<Session>,
+    state: Mutex<SessionState>,
+    active_provider: Arc<Mutex<ResolvedProvider>>,
     warmup_report: OnceLock<WarmupReport>,
+    rebuild_count: AtomicU64,
 }
 
 impl LoadedModel {
@@ -171,7 +192,12 @@ impl LoadedModel {
 
     /// Provider that actually runs this session.
     pub fn provider(&self) -> ResolvedProvider {
-        self.provider
+        self.lock_state().provider
+    }
+
+    /// Number of successful session rebuilds after load.
+    pub fn rebuild_count(&self) -> u64 {
+        self.rebuild_count.load(Ordering::Relaxed)
     }
 
     /// Fixed input shape recorded in the manifest.
@@ -201,20 +227,29 @@ impl LoadedModel {
 
     /// Runs a zero-tensor inference, logs elapsed time, and stores the report.
     pub fn warmup(&self) -> Result<WarmupReport, RuntimeError> {
+        self.warmup_impl(true)
+    }
+
+    fn warmup_impl(&self, heal: bool) -> Result<WarmupReport, RuntimeError> {
         let input = vec![0.0_f32; self.input_len()];
         let started = std::time::Instant::now();
-        let _ = self.run(&input)?;
+        if heal {
+            let _ = self.run(&input)?;
+        } else {
+            let _ = self.run_once(&input)?;
+        }
         let elapsed = started.elapsed();
         let elapsed_us = u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX);
+        let provider = self.provider();
         let report = WarmupReport {
             model: self.model,
-            provider: self.provider,
+            provider,
             elapsed_us,
         };
         let _ = self.warmup_report.set(report.clone());
         info!(
             model = %self.model,
-            provider = self.provider.as_str(),
+            provider = provider.as_str(),
             elapsed_us,
             "model warmup completed"
         );
@@ -222,6 +257,9 @@ impl LoadedModel {
     }
 
     /// Runs one inference with a flat `f32` input matching [`LoadedModel::input_shape`].
+    ///
+    /// A healable inference failure rebuilds the session once and retries.
+    /// CoreML failures fall back to CPU after the CoreML retry fails.
     pub fn run(&self, input: &[f32]) -> Result<BTreeMap<String, ModelOutput>, RuntimeError> {
         let expected = self.input_len();
         if input.len() != expected {
@@ -231,17 +269,78 @@ impl LoadedModel {
                 actual: input.len(),
             });
         }
+        match self.run_once(input) {
+            Ok(outputs) => Ok(outputs),
+            Err(error) if error.is_healable() => {
+                warn!(
+                    model = %self.model,
+                    error = %error,
+                    "inference failed; rebuilding session"
+                );
+                self.recover(input)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn recover(&self, input: &[f32]) -> Result<BTreeMap<String, ModelOutput>, RuntimeError> {
+        let model_provider = self.provider();
+        let shared_provider = *lock_provider(&self.active_provider);
+        let current = if shared_provider == ResolvedProvider::Cpu {
+            ResolvedProvider::Cpu
+        } else {
+            model_provider
+        };
+        recover_model(
+            self.model,
+            current,
+            |provider| self.install_session(provider),
+            || self.run_once(input),
+        )
+    }
+
+    fn install_session(&self, provider: ResolvedProvider) -> Result<(), RuntimeError> {
+        let session = commit_session(self.environment, self.model, provider)?;
+        {
+            let mut state = self.lock_state();
+            state.session = session;
+            state.provider = provider;
+        }
+        self.degrade_active(provider);
+        let count = self.rebuild_count.fetch_add(1, Ordering::Relaxed) + 1;
+        info!(
+            model = %self.model,
+            provider = provider.as_str(),
+            rebuild = count,
+            "model session rebuilt"
+        );
+        Ok(())
+    }
+
+    fn degrade_active(&self, provider: ResolvedProvider) {
+        if provider != ResolvedProvider::Cpu {
+            return;
+        }
+        let mut active = lock_provider(&self.active_provider);
+        if *active != ResolvedProvider::Cpu {
+            warn!("execution provider degraded to cpu for future sessions");
+            *active = ResolvedProvider::Cpu;
+        }
+    }
+
+    fn run_once(&self, input: &[f32]) -> Result<BTreeMap<String, ModelOutput>, RuntimeError> {
+        if self.state.is_poisoned() {
+            return Err(RuntimeError::SessionLock { model: self.model });
+        }
         let tensor = Tensor::<f32>::from_array((self.input_shape.clone(), input.to_vec()))
             .map_err(|error| RuntimeError::Tensor {
                 model: self.model,
                 reason: error.to_string(),
             })?;
-        let mut session = self
-            .session
-            .lock()
-            .map_err(|_| RuntimeError::SessionLock { model: self.model })?;
+        let mut state = self.lock_state();
         let outputs =
-            session
+            state
+                .session
                 .run(ort::inputs![tensor])
                 .map_err(|error| RuntimeError::Inference {
                     model: self.model,
@@ -276,11 +375,17 @@ impl LoadedModel {
         }
         Ok(results)
     }
-}
 
-struct RuntimeState {
-    active: ResolvedProvider,
-    sessions: HashMap<ModelId, Arc<LoadedModel>>,
+    fn lock_state(&self) -> std::sync::MutexGuard<'_, SessionState> {
+        match self.state.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => {
+                warn!(model = %self.model, "session lock was poisoned; clearing poison");
+                self.state.clear_poison();
+                poisoned.into_inner()
+            }
+        }
+    }
 }
 
 /// ONNX Runtime wrapper owning the embedded manifest and lazy model sessions.
@@ -288,7 +393,8 @@ pub struct Runtime {
     environment: &'static Environment,
     requested: ExecutionProvider,
     manifest: ModelManifest,
-    state: Mutex<RuntimeState>,
+    active_provider: Arc<Mutex<ResolvedProvider>>,
+    sessions: Mutex<HashMap<ModelId, Arc<LoadedModel>>>,
 }
 
 impl Runtime {
@@ -301,10 +407,8 @@ impl Runtime {
             environment,
             requested,
             manifest,
-            state: Mutex::new(RuntimeState {
-                active,
-                sessions: HashMap::new(),
-            }),
+            active_provider: Arc::new(Mutex::new(active)),
+            sessions: Mutex::new(HashMap::new()),
         })
     }
 
@@ -315,7 +419,7 @@ impl Runtime {
 
     /// Provider currently used for new sessions.
     pub fn provider(&self) -> ResolvedProvider {
-        self.lock_state().active
+        *lock_provider(&self.active_provider)
     }
 
     /// Verified manifest backing this runtime.
@@ -325,8 +429,8 @@ impl Runtime {
 
     /// Loads and warms a model on first use, returning the cached session afterward.
     pub fn load(&self, id: ModelId) -> Result<Arc<LoadedModel>, RuntimeError> {
-        let mut state = self.lock_state();
-        if let Some(model) = state.sessions.get(&id) {
+        let mut sessions = self.lock_sessions();
+        if let Some(model) = sessions.get(&id) {
             return Ok(Arc::clone(model));
         }
         let entry: ModelEntry = self
@@ -334,15 +438,13 @@ impl Runtime {
             .entry(id)
             .cloned()
             .ok_or_else(|| ModelError::MissingModels { missing: vec![id] })?;
-        let desired = state.active;
-        let (loaded, used) = run_with_fallback(id, desired, |provider| {
+        let desired = self.provider();
+        let (loaded, _used) = run_with_fallback(id, desired, |provider| {
             self.build_loaded(id, entry.input_shape.clone(), provider)
         })?;
-        if used != desired {
-            state.active = used;
-        }
+        self.degrade_active(loaded.provider());
         let loaded = Arc::new(loaded);
-        state.sessions.insert(id, Arc::clone(&loaded));
+        sessions.insert(id, Arc::clone(&loaded));
         Ok(loaded)
     }
 
@@ -358,11 +460,22 @@ impl Runtime {
         Ok(reports)
     }
 
-    fn lock_state(&self) -> std::sync::MutexGuard<'_, RuntimeState> {
-        self.state.lock().unwrap_or_else(|poisoned| {
-            warn!("runtime state lock was poisoned; recovering state");
+    fn lock_sessions(&self) -> std::sync::MutexGuard<'_, HashMap<ModelId, Arc<LoadedModel>>> {
+        self.sessions.lock().unwrap_or_else(|poisoned| {
+            warn!("runtime session cache lock was poisoned; recovering cache");
             poisoned.into_inner()
         })
+    }
+
+    fn degrade_active(&self, provider: ResolvedProvider) {
+        if provider != ResolvedProvider::Cpu {
+            return;
+        }
+        let mut active = lock_provider(&self.active_provider);
+        if *active != ResolvedProvider::Cpu {
+            warn!("execution provider degraded to cpu for future sessions");
+            *active = ResolvedProvider::Cpu;
+        }
     }
 
     fn build_loaded(
@@ -371,7 +484,7 @@ impl Runtime {
         input_shape: Vec<usize>,
         desired: ResolvedProvider,
     ) -> Result<LoadedModel, RuntimeError> {
-        let session = self.commit_session(id, desired)?;
+        let session = commit_session(self.environment, id, desired)?;
         let inputs: Vec<String> = session
             .inputs()
             .iter()
@@ -390,38 +503,92 @@ impl Runtime {
         }
         let loaded = LoadedModel {
             model: id,
-            provider: desired,
+            environment: self.environment,
             input_shape,
             inputs,
             outputs,
-            session: Mutex::new(session),
+            state: Mutex::new(SessionState {
+                session,
+                provider: desired,
+            }),
+            active_provider: Arc::clone(&self.active_provider),
             warmup_report: OnceLock::new(),
+            rebuild_count: AtomicU64::new(0),
         };
-        loaded.warmup()?;
+        loaded.warmup_impl(false)?;
         Ok(loaded)
     }
+}
 
-    fn commit_session(
-        &self,
-        id: ModelId,
-        provider: ResolvedProvider,
-    ) -> Result<Session, RuntimeError> {
-        let builder =
-            Session::builder(self.environment).map_err(|error| RuntimeError::Session {
-                model: id,
-                reason: error.to_string(),
-            })?;
-        let mut builder = match provider {
-            ResolvedProvider::Cpu => builder,
-            ResolvedProvider::Coreml => coreml_builder(builder, id)?,
-        };
-        builder
-            .commit_from_memory(id.bytes())
-            .map_err(|error| RuntimeError::Session {
-                model: id,
-                reason: error.to_string(),
-            })
+fn commit_session(
+    environment: &'static Environment,
+    id: ModelId,
+    provider: ResolvedProvider,
+) -> Result<Session, RuntimeError> {
+    let builder = Session::builder(environment).map_err(|error| RuntimeError::Session {
+        model: id,
+        reason: error.to_string(),
+    })?;
+    let mut builder = match provider {
+        ResolvedProvider::Cpu => builder,
+        ResolvedProvider::Coreml => coreml_builder(builder, id)?,
+    };
+    builder
+        .commit_from_memory(id.bytes())
+        .map_err(|error| RuntimeError::Session {
+            model: id,
+            reason: error.to_string(),
+        })
+}
+
+fn lock_provider(active: &Mutex<ResolvedProvider>) -> std::sync::MutexGuard<'_, ResolvedProvider> {
+    active.lock().unwrap_or_else(|poisoned| {
+        warn!("execution provider lock was poisoned; recovering state");
+        poisoned.into_inner()
+    })
+}
+
+fn recovery_providers(current: ResolvedProvider) -> impl Iterator<Item = ResolvedProvider> {
+    let fallback = (current == ResolvedProvider::Coreml).then_some(ResolvedProvider::Cpu);
+    std::iter::once(current).chain(fallback)
+}
+
+fn recover_model<T>(
+    model: ModelId,
+    current: ResolvedProvider,
+    mut rebuild: impl FnMut(ResolvedProvider) -> Result<(), RuntimeError>,
+    mut run: impl FnMut() -> Result<T, RuntimeError>,
+) -> Result<T, RuntimeError> {
+    let mut last_error = None;
+    for provider in recovery_providers(current) {
+        if let Err(error) = rebuild(provider) {
+            warn!(
+                model = %model,
+                provider = provider.as_str(),
+                error = %error,
+                "session rebuild failed during recovery"
+            );
+            last_error = Some(error);
+            continue;
+        }
+        match run() {
+            Ok(value) => return Ok(value),
+            Err(error) if error.is_healable() => {
+                warn!(
+                    model = %model,
+                    provider = provider.as_str(),
+                    error = %error,
+                    "rebuilt session still failed inference"
+                );
+                last_error = Some(error);
+            }
+            Err(error) => return Err(error),
+        }
     }
+    Err(last_error.unwrap_or_else(|| RuntimeError::Session {
+        model,
+        reason: "no recovery provider succeeded".to_string(),
+    }))
 }
 
 #[cfg(target_os = "macos")]
@@ -549,6 +716,144 @@ mod tests {
             resolve_initial_provider(ExecutionProvider::Cpu),
             ResolvedProvider::Cpu
         );
+    }
+
+    #[test]
+    fn recovery_retries_coreml_then_falls_back_to_cpu_after_failed_inference() {
+        use std::cell::{Cell, RefCell};
+
+        let rebuilt = RefCell::new(Vec::new());
+        let attempts = RefCell::new(Vec::new());
+        let active = Cell::new(ResolvedProvider::Cpu);
+        let result = recover_model(
+            ModelId::FaceDetection,
+            ResolvedProvider::Coreml,
+            |provider| {
+                rebuilt.borrow_mut().push(provider);
+                active.set(provider);
+                Ok(())
+            },
+            || {
+                let provider = active.get();
+                attempts.borrow_mut().push(provider);
+                if provider == ResolvedProvider::Coreml {
+                    Err(RuntimeError::Inference {
+                        model: ModelId::FaceDetection,
+                        reason: "transient failure".to_string(),
+                    })
+                } else {
+                    Ok(9_u32)
+                }
+            },
+        );
+        assert_eq!(result.ok(), Some(9));
+        assert_eq!(
+            rebuilt.into_inner(),
+            vec![ResolvedProvider::Coreml, ResolvedProvider::Cpu]
+        );
+        assert_eq!(
+            attempts.into_inner(),
+            vec![ResolvedProvider::Coreml, ResolvedProvider::Cpu]
+        );
+    }
+
+    #[test]
+    fn recovery_falls_back_when_coreml_rebuild_fails() {
+        let mut rebuilt = Vec::new();
+        let mut attempts = 0;
+        let result = recover_model(
+            ModelId::FaceDetection,
+            ResolvedProvider::Coreml,
+            |provider| {
+                rebuilt.push(provider);
+                if provider == ResolvedProvider::Coreml {
+                    Err(fake_failure(ModelId::FaceDetection))
+                } else {
+                    Ok(())
+                }
+            },
+            || {
+                attempts += 1;
+                Ok(5_u32)
+            },
+        );
+        assert_eq!(result.ok(), Some(5));
+        assert_eq!(attempts, 1);
+        assert_eq!(
+            rebuilt,
+            vec![ResolvedProvider::Coreml, ResolvedProvider::Cpu]
+        );
+    }
+
+    #[test]
+    fn recovery_does_not_retry_cpu_failures() {
+        let mut rebuilt = Vec::new();
+        let mut attempts = 0;
+        let result: Result<u32, RuntimeError> = recover_model(
+            ModelId::FaceDetection,
+            ResolvedProvider::Cpu,
+            |provider| {
+                rebuilt.push(provider);
+                Ok(())
+            },
+            || {
+                attempts += 1;
+                Err(RuntimeError::Inference {
+                    model: ModelId::FaceDetection,
+                    reason: "persistent failure".to_string(),
+                })
+            },
+        );
+        assert!(matches!(result, Err(RuntimeError::Inference { .. })));
+        assert_eq!(attempts, 1);
+        assert_eq!(rebuilt, vec![ResolvedProvider::Cpu]);
+    }
+
+    #[test]
+    fn recovery_stops_on_non_healable_error() {
+        let mut rebuilt = Vec::new();
+        let mut attempts = 0;
+        let result: Result<u32, RuntimeError> = recover_model(
+            ModelId::FaceDetection,
+            ResolvedProvider::Coreml,
+            |provider| {
+                rebuilt.push(provider);
+                Ok(())
+            },
+            || {
+                attempts += 1;
+                Err(RuntimeError::InputSize {
+                    model: ModelId::FaceDetection,
+                    expected: 49_152,
+                    actual: 4,
+                })
+            },
+        );
+        assert!(matches!(result, Err(RuntimeError::InputSize { .. })));
+        assert_eq!(attempts, 1);
+        assert_eq!(rebuilt, vec![ResolvedProvider::Coreml]);
+    }
+
+    #[test]
+    fn poisoned_session_lock_is_rebuilt_for_the_next_run() {
+        let _serial = crate::MODEL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let runtime = Runtime::new(ExecutionProvider::Cpu).expect("cpu runtime");
+        let model = runtime.load(ModelId::FaceDetection).expect("face detector");
+        assert_eq!(model.rebuild_count(), 0);
+        let poisoned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = model.state.lock().expect("session lock");
+            panic!("poison session lock for test");
+        }));
+        assert!(poisoned.is_err());
+        assert!(model.state.is_poisoned());
+
+        let input = vec![0.0_f32; model.input_len()];
+        let outputs = model.run(&input).expect("rebuilt session runs");
+        assert_eq!(outputs.len(), 2);
+        assert_eq!(model.rebuild_count(), 1);
+        assert!(!model.state.is_poisoned());
     }
 
     #[test]

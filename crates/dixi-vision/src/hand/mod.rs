@@ -42,4 +42,10 @@ pub enum HandError {
         /// Why the crop could not be formed.
         reason: String,
     },
+    /// The frame dimensions or RGB buffer are invalid.
+    #[error("invalid frame: {reason}")]
+    InvalidFrame {
+        /// Why the frame could not be processed.
+        reason: String,
+    },
 }
