@@ -1,8 +1,10 @@
-//! Camera capture for Dixi.
+//! Camera capture and ONNX inference for Dixi.
 
 pub mod camera;
 pub mod error;
 pub mod frame;
+pub mod models;
+pub mod runtime;
 
 pub use camera::{
     CameraBackend, CameraDescriptor, CameraSource, CaptureConfig, CaptureEvent, CaptureService,
@@ -11,3 +13,11 @@ pub use camera::{
 };
 pub use error::CameraError;
 pub use frame::{Frame, PixelFormat, RawFrame, convert_raw, yuyv_to_rgb};
+pub use models::{
+    LICENSES_MD, MANIFEST_JSON, MANIFEST_VERSION, ModelEntry, ModelError, ModelId, ModelManifest,
+    REQUIRED_LICENSE, parse_manifest, sha256_hex, verify_embedded_models, verify_manifest,
+};
+pub use runtime::{
+    LoadedModel, ModelOutput, ProviderParseError, ResolvedProvider, Runtime, RuntimeError,
+    WarmupReport, parse_provider,
+};

@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "models": [
+    {
+      "id": "palm_detection",
+      "file": "palm_detection.onnx",
+      "sha256": "78ff51c38496b7fc8b8ebdb6cc8c1abb02fa6c38427c6848254cdaba57fcce7c",
+      "license": "Apache-2.0",
+      "upstream": "https://github.com/opencv/opencv_zoo/tree/main/models/palm_detection_mediapipe",
+      "input_shape": [1, 192, 192, 3]
+    },
+    {
+      "id": "hand_landmarks",
+      "file": "hand_landmarks.onnx",
+      "sha256": "db0898ae717b76b075d9bf563af315b29562e11f8df5027a1ef07b02bef6d81c",
+      "license": "Apache-2.0",
+      "upstream": "https://github.com/opencv/opencv_zoo/tree/main/models/handpose_estimation_mediapipe",
+      "input_shape": [1, 224, 224, 3]
+    },
+    {
+      "id": "face_detection",
+      "file": "face_detector.onnx",
+      "sha256": "c0a93c2f5bbe0fafeb24c0ae3443f9f941f0e3e9019e0ac69453a2e638cb3242",
+      "license": "Apache-2.0",
+      "upstream": "https://huggingface.co/t9749/mediapipe-face-landmarker-onnx",
+      "input_shape": [1, 128, 128, 3]
+    },
+    {
+      "id": "face_landmarks",
+      "file": "face_landmarks_detector.onnx",
+      "sha256": "3cdfb2d9d9b3cfea1420e399e4a580b020083f91440ca68d3682bd0f2626a2e3",
+      "license": "Apache-2.0",
+      "upstream": "https://huggingface.co/t9749/mediapipe-face-landmarker-onnx",
+      "input_shape": [1, 256, 256, 3]
+    },
+    {
+      "id": "face_blendshapes",
+      "file": "face_blendshapes.onnx",
+      "sha256": "3f2e7be8748d33766f8078f7165ab1da72aad0c90956ad56b0046eca96134715",
+      "license": "Apache-2.0",
+      "upstream": "https://huggingface.co/t9749/mediapipe-face-landmarker-onnx",
+      "input_shape": [1, 146, 2]
+    }
+  ]
+}
