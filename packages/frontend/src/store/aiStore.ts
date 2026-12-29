@@ -19,6 +19,20 @@ interface ChatMessage {
   metadata?: any;
 }
 
+const SCENE_ERROR_FALLBACK =
+  'Could not analyze the scene. Check that the backend is running and try again.';
+
+function getSceneErrorMessage(error: unknown): string {
+  if (!(error instanceof Error) || !error.message) {
+    return SCENE_ERROR_FALLBACK;
+  }
+  const firstLine = error.message.split('\n')[0].replace(/\s+/g, ' ').trim();
+  if (!firstLine || firstLine.length > 200) {
+    return SCENE_ERROR_FALLBACK;
+  }
+  return `Scene analysis failed: ${firstLine}`;
+}
+
 interface AIStore {
   latestResponse: AIResponse | null;
   responseHistory: AIResponse[];
@@ -35,6 +49,7 @@ interface AIStore {
   sendQuery: (query: string, context?: any) => Promise<void>;
   sendQueryWithTracking: (query: string, includeFace?: boolean) => Promise<void>;
   analyzeTracking: (prompt?: string) => Promise<void>;
+  askScene: (prompt: string, image?: string) => Promise<boolean>;
   clearResponse: () => void;
   addChatMessage: (query: string, response: string, metadata?: any) => void;
   clearChatHistory: () => void;
@@ -276,6 +291,53 @@ export const useAIStore = create<AIStore>((set, get) => ({
       autoAnalysisEnabled: enabled,
       autoAnalysisInterval: interval || get().autoAnalysisInterval
     });
+  },
+
+  askScene: async (prompt: string, image?: string) => {
+    const trimmedPrompt = prompt.trim();
+    if (!trimmedPrompt) {
+      return false;
+    }
+
+    set({ isProcessing: true, isStreaming: false, streamingText: '' });
+    try {
+      const response = await apiService.analyzeVision(trimmedPrompt, image);
+      const text = response?.text || response?.response || '';
+      if (!text) {
+        throw new Error('The vision model returned an empty response.');
+      }
+      const aiResponse: AIResponse = {
+        query: trimmedPrompt,
+        response: text,
+        metadata: { ...(response?.metadata ?? {}), analysisType: 'vision' },
+        timestamp: Date.now(),
+        analysisType: 'vision'
+      };
+      set((state) => ({
+        latestResponse: aiResponse,
+        responseHistory: [...state.responseHistory.slice(-9), aiResponse],
+        isProcessing: false,
+        isStreaming: false,
+        streamingText: ''
+      }));
+      return true;
+    } catch (error) {
+      const errorResponse: AIResponse = {
+        query: trimmedPrompt,
+        response: getSceneErrorMessage(error),
+        metadata: { analysisType: 'vision' },
+        timestamp: Date.now(),
+        analysisType: 'error'
+      };
+      set((state) => ({
+        latestResponse: errorResponse,
+        responseHistory: [...state.responseHistory.slice(-9), errorResponse],
+        isProcessing: false,
+        isStreaming: false,
+        streamingText: ''
+      }));
+      return false;
+    }
   },
 
   getContextSummary: () => {

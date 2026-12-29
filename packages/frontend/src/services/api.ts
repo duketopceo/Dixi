@@ -268,9 +268,13 @@ export const apiService = {
   },
 
   // Vision AI endpoints
-  async analyzeVision(prompt?: string) {
+  async analyzeVision(prompt?: string, image?: string) {
     try {
-      const response = await api.post('/ai/vision/analyze', { prompt }, { timeout: 60000 });
+      const payload: { prompt?: string; image?: string } = { prompt };
+      if (image) {
+        payload.image = image;
+      }
+      const response = await api.post('/ai/vision/analyze', payload, { timeout: 60000 });
       return response.data;
     } catch (error) {
       handleApiError(error);
