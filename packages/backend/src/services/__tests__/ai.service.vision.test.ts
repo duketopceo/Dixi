@@ -1,5 +1,6 @@
 import { AIService, VisionAnalysisContext, InferenceResponse } from '../ai';
 import { createAIServiceWithEnv, clearAICache, createMockImageBase64 } from './test-utils';
+import logger from '../../utils/logger';
 import axios from 'axios';
 
 describe('AIService - Vision Tests', () => {
@@ -307,7 +308,35 @@ describe('AIService - Vision Tests', () => {
     });
   });
 
-  describe('E. isVisionModelAvailable', () => {
+  describe('E. analyzeImage failure logging', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('should not log the image payload when the vision request fails', async () => {
+      const imageBase64 = 'SECRET_IMAGE_BASE64_ABC';
+      const service = createAIServiceWithEnv({ AI_PROVIDER: 'ollama' });
+      const errorLogSpy = jest.spyOn(logger, 'error').mockReturnValue(logger);
+      const failure = Object.assign(new Error('Request failed with status code 500'), {
+        code: 'ERR_BAD_RESPONSE',
+        response: { status: 500 },
+        config: { data: JSON.stringify({ prompt: 'x', images: [imageBase64] }) }
+      });
+      jest.spyOn(axios, 'post').mockRejectedValueOnce(failure);
+
+      await expect(service.analyzeImage(imageBase64, 'x')).rejects.toThrow(
+        'Vision analysis error: Request failed with status code 500'
+      );
+      expect(errorLogSpy).toHaveBeenCalledWith('Vision analysis failed', {
+        message: 'Request failed with status code 500',
+        code: 'ERR_BAD_RESPONSE',
+        status: 500
+      });
+      expect(JSON.stringify(errorLogSpy.mock.calls)).not.toContain(imageBase64);
+    });
+  });
+
+  describe('F. isVisionModelAvailable', () => {
     let service: AIService;
 
     beforeEach(() => {

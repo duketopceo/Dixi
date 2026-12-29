@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import AIInputBar from '../AIInputBar';
 import { useAIStore } from '../../../store/aiStore';
 import { useAppStore } from '../../../app/appStore';
@@ -109,7 +109,7 @@ function resetStores(): void {
   useAppStore.setState({
     askOpen: false,
     askSource: null,
-    menuOpen: true,
+    menuOpen: false,
     activeScene: 'shapes',
   });
   useAIStore.setState({
@@ -174,7 +174,34 @@ describe('AIInputBar', () => {
     await waitFor(() => {
       expect(screen.getAllByText('Text answer.').length).toBeGreaterThan(0);
     });
+    expect(screen.getAllByText('Hello there')).toHaveLength(1);
     expect(input).toHaveValue('');
+  });
+
+  it('keeps Space and the ask hint disabled while the launcher or calibration is active', () => {
+    render(<AIInputBar />);
+
+    act(() => {
+      useAppStore.setState({ menuOpen: true });
+    });
+    expect(screen.queryByText('SPACE TO ASK')).toBeNull();
+    fireEvent.keyDown(window, { code: 'Space' });
+    expect(useAppStore.getState().askOpen).toBe(false);
+
+    act(() => {
+      useAppStore.setState({ menuOpen: false });
+      useVisionStore.setState({ calibrating: true });
+    });
+    expect(screen.queryByText('SPACE TO ASK')).toBeNull();
+    fireEvent.keyDown(window, { code: 'Space' });
+    expect(useAppStore.getState().askOpen).toBe(false);
+
+    act(() => {
+      useVisionStore.setState({ calibrating: false });
+    });
+    expect(screen.getByText('SPACE TO ASK')).toBeInTheDocument();
+    fireEvent.keyDown(window, { code: 'Space' });
+    expect(useAppStore.getState().askOpen).toBe(true);
   });
 
   it('auto-starts dictation on gesture open and submits the final transcript with a browser frame', async () => {
@@ -186,6 +213,7 @@ describe('AIInputBar', () => {
     expect(FakeSpeechRecognition.instances).toHaveLength(1);
     const recognition = FakeSpeechRecognition.instances[0];
     expect(recognition.startCalls).toBe(1);
+    expect(screen.getByText('Listening... Speak your question, or type below.')).toBeInTheDocument();
     expect(mocks.analyzeVision).not.toHaveBeenCalled();
 
     act(() => {
@@ -243,6 +271,7 @@ describe('AIInputBar', () => {
     });
 
     expect(screen.getByText(mapSpeechError('not-allowed'))).toBeInTheDocument();
+    expect(screen.queryByText(/Listening\.\.\./)).toBeNull();
     expect(screen.getByRole('button', { name: 'Start voice input' })).toBeInTheDocument();
 
     const input = screen.getByRole('textbox');
@@ -290,8 +319,30 @@ describe('AIInputBar', () => {
     await waitFor(() => {
       expect(screen.getByText('A red cube on the wall.')).toBeInTheDocument();
     });
+    const responseMessage = screen.getByText('A red cube on the wall.').closest('.ai-response-message');
+    expect(responseMessage).not.toBeNull();
+    expect(within(responseMessage as HTMLElement).getByText('What is on the table?')).toBeInTheDocument();
     expect(screen.queryByText(SPEECH_UNSUPPORTED_MESSAGE)).toBeNull();
     expect(input).toHaveValue('');
+  });
+
+  it('shows the listening prompt on gesture open and clears it on stop or speech end', () => {
+    installSpeech();
+    render(<AIInputBar />);
+
+    openGestureBar();
+    const prompt = 'Listening... Speak your question, or type below.';
+    expect(screen.getByText(prompt)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop voice input' }));
+    expect(screen.queryByText(prompt)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start voice input' }));
+    expect(screen.getByText(prompt)).toBeInTheDocument();
+    act(() => {
+      FakeSpeechRecognition.instances[1].onend?.();
+    });
+    expect(screen.queryByText(prompt)).toBeNull();
   });
 
   it('restores the draft, shows an error notice, and focuses the input on failure', async () => {
@@ -313,6 +364,11 @@ describe('AIInputBar', () => {
     });
     expect(input).toHaveValue('What is this?');
     expect(screen.getByText('Scene analysis failed: Vision model not available')).toBeInTheDocument();
+    const errorMessage = screen
+      .getByText('Scene analysis failed: Vision model not available')
+      .closest('.ai-response-message');
+    expect(errorMessage).not.toBeNull();
+    expect(within(errorMessage as HTMLElement).getByText('What is this?')).toBeInTheDocument();
     await waitFor(() => {
       expect(input).toHaveFocus();
     });

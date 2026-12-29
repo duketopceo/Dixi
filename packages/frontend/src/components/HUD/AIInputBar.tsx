@@ -18,6 +18,7 @@ const CAMERA_NOT_READY_MESSAGE =
   "Camera frame isn't ready yet. Wait for the camera to start, then try again.";
 const SCENE_FAILED_MESSAGE = 'Could not analyze the scene. Check the response and try again.';
 const TEXT_QUERY_FAILED_MESSAGE = 'Could not send the question. Check the backend and try again.';
+const LISTENING_MESSAGE = 'Listening... Speak your question, or type below.';
 
 function isEditableEventTarget(target: EventTarget | null): boolean {
   const element = target as HTMLElement | null;
@@ -35,6 +36,8 @@ const AIInputBar: React.FC = () => {
 
   const askOpen = useAppStore((state) => state.askOpen);
   const askSource = useAppStore((state) => state.askSource);
+  const menuOpen = useAppStore((state) => state.menuOpen);
+  const calibrating = useVisionStore((state) => state.calibrating);
 
   const [input, setInput] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
@@ -67,6 +70,7 @@ const AIInputBar: React.FC = () => {
       session.stop();
     }
     setIsListening(false);
+    setNotice((prev) => (prev === LISTENING_MESSAGE ? null : prev));
   }, []);
 
   const submitSceneQuestion = useCallback(
@@ -155,6 +159,7 @@ const AIInputBar: React.FC = () => {
         if (dictationTokenRef.current !== token) return;
         dictationSessionRef.current = null;
         setIsListening(false);
+        setNotice((prev) => (prev === LISTENING_MESSAGE ? null : prev));
       },
     });
 
@@ -167,6 +172,7 @@ const AIInputBar: React.FC = () => {
     if (dictationTokenRef.current === token) {
       dictationSessionRef.current = session;
       setIsListening(true);
+      setNotice(LISTENING_MESSAGE);
     }
   }, [stopDictation, submitSceneQuestion, submitTextQuery]);
 
@@ -181,7 +187,13 @@ const AIInputBar: React.FC = () => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const app = useAppStore.getState();
-      if (e.code === 'Space' && !app.askOpen && !isEditableEventTarget(e.target)) {
+      if (
+        e.code === 'Space' &&
+        !app.askOpen &&
+        !app.menuOpen &&
+        !useVisionStore.getState().calibrating &&
+        !isEditableEventTarget(e.target)
+      ) {
         e.preventDefault();
         app.openAsk('keyboard');
       }
@@ -297,6 +309,7 @@ const AIInputBar: React.FC = () => {
   };
 
   if (!askOpen) {
+    if (menuOpen || calibrating) return null;
     return <div className="ai-input-hint">SPACE TO ASK</div>;
   }
 
@@ -356,6 +369,13 @@ const AIInputBar: React.FC = () => {
           ))}
           {latestResponse && (
             <div className={`ai-response-message ${latestResponse.analysisType || 'assistant'}`}>
+              {latestResponse.query &&
+                (latestResponse.analysisType === 'vision' || latestResponse.analysisType === 'error') && (
+                  <div className="ai-response-user">
+                    <span className="ai-response-label">You:</span>
+                    <span className="ai-response-content">{latestResponse.query}</span>
+                  </div>
+                )}
               <div className="ai-response-assistant">
                 <span className="ai-response-label">AI:</span>
                 <div className="ai-response-content-wrapper">

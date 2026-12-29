@@ -893,7 +893,11 @@ Rules:
         }
       };
     } catch (error: any) {
-      logger.error('Vision analysis failed:', error);
+      logger.error('Vision analysis failed', {
+        message: error?.message,
+        code: error?.code,
+        status: error?.response?.status
+      });
       
       if (error.response?.status === 404) {
         throw new Error(`Vision model '${this.visionModelName}' not found. Run: ollama pull ${this.visionModelName}`);

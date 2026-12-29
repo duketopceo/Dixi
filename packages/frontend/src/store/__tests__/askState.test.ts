@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAppStore } from '../../app/appStore';
 import { useInteractionStore } from '../interactionStore';
 
@@ -44,5 +44,21 @@ describe('interaction occupancy state', () => {
 
     useInteractionStore.getState().resetPinchOccupancy();
     expect(useInteractionStore.getState().pinchOccupied).toEqual({ left: false, right: false });
+  });
+
+  it('does not notify subscribers when an occupancy update is unchanged', () => {
+    const listener = vi.fn();
+    const unsubscribe = useInteractionStore.subscribe(listener);
+
+    useInteractionStore.getState().setPinchOccupied('left', false);
+    expect(listener).not.toHaveBeenCalled();
+
+    useInteractionStore.getState().setPinchOccupied('left', true);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    useInteractionStore.getState().setPinchOccupied('left', true);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
   });
 });

@@ -180,6 +180,29 @@ describe('usePinchHoldAsk', () => {
     expect(openAskSpy).not.toHaveBeenCalled();
   });
 
+  it('does not reopen a held pinch after the bar closes without a release frame', () => {
+    const { unmount } = renderHook(() => usePinchHoldAsk());
+
+    setTracking(hand('pinch'));
+    advance(ASK_HOLD_MS);
+    expect(openAskSpy).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      useAppStore.getState().closeAsk();
+    });
+    setTracking(hand('pinch'));
+    advance(ASK_HOLD_MS * 2);
+    expect(openAskSpy).toHaveBeenCalledTimes(1);
+
+    setTracking(hand('none'));
+    setTracking(hand('pinch'));
+    advance(ASK_HOLD_MS);
+    expect(openAskSpy).toHaveBeenCalledTimes(2);
+    expect(openAskSpy).toHaveBeenLastCalledWith('gesture');
+
+    unmount();
+  });
+
   it('resets an in-progress hold when the menu opens and clears on unmount', () => {
     const { unmount } = renderHook(() => usePinchHoldAsk());
 

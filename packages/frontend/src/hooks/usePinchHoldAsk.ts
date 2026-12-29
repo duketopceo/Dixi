@@ -7,9 +7,11 @@ import {
   AskHoldDetector,
   type AskHandSide,
   type AskHandsSnapshot,
+  type AskOccupancy,
 } from '../vision/askPath';
 
 const SIDES: readonly AskHandSide[] = ['left', 'right'];
+const BLOCKED_OCCUPANCY: AskOccupancy = { left: true, right: true };
 
 function toSnapshot(hand: HandData | null): AskHandsSnapshot['left'] {
   if (!hand) return null;
@@ -59,6 +61,22 @@ export function usePinchHoldAsk(): void {
       for (const side of SIDES) clearTimer(side);
     };
 
+    const observeHands = (now: number, occupancy?: AskOccupancy) => {
+      detector.observe(
+        handsFromTracking(useTrackingStore.getState().currentTracking),
+        now,
+        occupancy ?? useInteractionStore.getState().pinchOccupied
+      );
+    };
+
+    // Suppress every hand that is still pinching when the ask path is blocked.
+    // Keeping the detector's fired/suppressed state prevents the same held
+    // pinch from re-arming after the bar closes without a release frame.
+    const suppressCurrentPinches = () => {
+      clearTimers();
+      observeHands(Date.now(), BLOCKED_OCCUPANCY);
+    };
+
     const reset = () => {
       clearTimers();
       detector.reset();
@@ -85,18 +103,14 @@ export function usePinchHoldAsk(): void {
 
     const evaluateFire = (side: AskHandSide) => {
       if (isBlocked()) {
-        reset();
+        suppressCurrentPinches();
         return;
       }
       const now = Date.now();
-      detector.observe(
-        handsFromTracking(useTrackingStore.getState().currentTracking),
-        now,
-        useInteractionStore.getState().pinchOccupied
-      );
+      observeHands(now);
 
       if (detector.tryFire(side, now)) {
-        reset();
+        clearTimers();
         if (!isBlocked()) {
           useAppStore.getState().openAsk('gesture');
         }
@@ -113,15 +127,11 @@ export function usePinchHoldAsk(): void {
 
     const handleFrame = () => {
       if (isBlocked()) {
-        reset();
+        suppressCurrentPinches();
         return;
       }
       const now = Date.now();
-      detector.observe(
-        handsFromTracking(useTrackingStore.getState().currentTracking),
-        now,
-        useInteractionStore.getState().pinchOccupied
-      );
+      observeHands(now);
 
       for (const side of SIDES) {
         if (detector.getState(side) === 'holding') {
@@ -139,23 +149,23 @@ export function usePinchHoldAsk(): void {
     const unsubscribeInteraction = useInteractionStore.subscribe(handleFrame);
     const unsubscribeApp = useAppStore.subscribe((state, prevState) => {
       if ((state.menuOpen && !prevState.menuOpen) || (state.askOpen && !prevState.askOpen)) {
-        reset();
+        suppressCurrentPinches();
       }
     });
     const unsubscribeVision = useVisionStore.subscribe((state, prevState) => {
       if (state.calibrating && !prevState.calibrating) {
-        reset();
+        suppressCurrentPinches();
       }
     });
     const handleFocusIn = () => {
       if (isEditableElementFocused()) {
-        reset();
+        suppressCurrentPinches();
       }
     };
     document.addEventListener('focusin', handleFocusIn);
 
     if (isBlocked()) {
-      reset();
+      suppressCurrentPinches();
     }
 
     return () => {

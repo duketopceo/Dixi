@@ -15,7 +15,7 @@ export const useInteractionStore = create<InteractionStore>((set) => ({
   setPinchOccupied: (side, occupied) =>
     set((state) => {
       if (state.pinchOccupied[side] === occupied) {
-        return {};
+        return state;
       }
       return { pinchOccupied: { ...state.pinchOccupied, [side]: occupied } };
     }),
