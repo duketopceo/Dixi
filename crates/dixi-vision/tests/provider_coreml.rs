@@ -1,10 +1,11 @@
 use dixi_core::settings::ExecutionProvider;
-use dixi_vision::models::ModelId;
 use dixi_vision::runtime::{ResolvedProvider, Runtime};
 
 #[cfg(target_os = "macos")]
 #[test]
 fn auto_provider_prefers_coreml_or_falls_back_to_cpu() {
+    use dixi_vision::models::ModelId;
+
     let runtime = match Runtime::new(ExecutionProvider::Auto) {
         Ok(runtime) => runtime,
         Err(error) => panic!("auto runtime must initialize: {error}"),
