@@ -4,11 +4,10 @@ use std::collections::BTreeMap;
 
 use dixi_core::landmarks::{LANDMARK_COUNT, Landmark};
 
-use super::decode::{
-    CropResult, HAND_INPUT, RotationMatrix, crop_and_pad, resize_area, rgb_to_f32, warp_affine,
-};
+use super::decode::{CropResult, HAND_INPUT, crop_and_pad};
 use super::{HandError, PalmCandidate};
 use crate::frame::Frame;
+use crate::imageops::{RotationMatrix, resize_area, rgb_to_f32, warp_affine};
 use crate::models::ModelId;
 use crate::runtime::{LoadedModel, ModelOutput};
 

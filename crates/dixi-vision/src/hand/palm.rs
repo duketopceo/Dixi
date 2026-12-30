@@ -3,9 +3,10 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-use super::decode::{PALM_INPUT, resize_bilinear, rgb_to_f32};
+use super::decode::PALM_INPUT;
 use super::{HandError, PALM_NMS_THRESHOLD, PALM_SCORE_THRESHOLD};
 use crate::frame::Frame;
+use crate::imageops::{resize_bilinear, rgb_to_f32};
 use crate::models::ModelId;
 use crate::runtime::ModelOutput;
 

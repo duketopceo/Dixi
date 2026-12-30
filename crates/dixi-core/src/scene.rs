@@ -30,15 +30,61 @@ pub struct FaceExpression {
     pub score: f64,
 }
 
+/// Axis-aligned face bounding box in normalized image space.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct FaceBoundingBox {
+    /// Left edge in normalized image coordinates.
+    pub x_min: f64,
+    /// Top edge in normalized image coordinates.
+    pub y_min: f64,
+    /// Box width in normalized image coordinates.
+    pub width: f64,
+    /// Box height in normalized image coordinates.
+    pub height: f64,
+}
+
+/// Named facial key points in normalized image space.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct FaceKeyPoints {
+    /// Landmark 33, the viewer-left eye corner used by the legacy contract.
+    pub left_eye: Point2,
+    /// Landmark 263, the viewer-right eye corner used by the legacy contract.
+    pub right_eye: Point2,
+    /// Landmark 4, the nose tip.
+    pub nose_tip: Point2,
+    /// Landmark 13, the inner mouth center.
+    pub mouth_center: Point2,
+}
+
+/// Head tilt and turn in degrees.
+///
+/// Positive tilt slopes down toward image right. Positive turn places the
+/// nose tip to the right of the eye-line midpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct HeadPose {
+    /// Eye-line roll in degrees.
+    pub tilt_degrees: f64,
+    /// Nose offset from the eye midpoint in degrees.
+    pub turn_degrees: f64,
+}
+
 /// Latest face state. The mesh is normalized image space.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FaceState {
-    /// Whether a face is present in this frame.
-    pub present: bool,
-    /// 478 face landmarks, or empty when no face is present.
+    /// 478 face landmarks.
     pub landmarks: Vec<Landmark>,
-    /// Blendshape scores, highest confidence first when sorted by the producer.
+    /// Bounding box over all landmarks.
+    pub bounding_box: FaceBoundingBox,
+    /// Eyes, nose tip, and mouth center.
+    pub key_points: FaceKeyPoints,
+    /// Head tilt and turn.
+    pub head_pose: HeadPose,
+    /// Face presence confidence from the landmark model.
+    pub presence_score: f64,
+    /// Top expressions above 0.5, highest score first. `_neutral` is excluded.
     pub expressions: Vec<FaceExpression>,
+    /// All 52 blendshape scores in model category order, including `_neutral`.
+    pub expression_scores: Vec<FaceExpression>,
 }
 
 /// Tracking input for one scene step.

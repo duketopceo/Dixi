@@ -2,8 +2,10 @@
 
 pub mod camera;
 pub mod error;
+pub mod face;
 pub mod frame;
 pub mod hand;
+mod imageops;
 pub mod models;
 pub mod runtime;
 
@@ -16,6 +18,13 @@ pub use camera::{
     LatestSlot, NokhwaBackend, SlotCounters, claim_device, list_cameras_with,
 };
 pub use error::CameraError;
+pub use face::{
+    BLENDSHAPE_INPUT, BLENDSHAPE_OUTPUT, CATEGORY_COUNT, DETECTION_NMS_THRESHOLD,
+    DETECTION_SCORE_THRESHOLD, DETECTOR_ANCHOR_COUNT, EXPRESSION_CATEGORIES,
+    EXPRESSION_TOP_THRESHOLD, FACE_DETECTOR_INPUT, FACE_LANDMARK_COUNT, FaceError, FaceTracker,
+    LEFT_EYE_LANDMARK, MOUTH_CENTER_LANDMARK, NOSE_TIP_LANDMARK, PRESENCE_OUTPUT,
+    RIGHT_EYE_LANDMARK,
+};
 pub use frame::{Frame, PixelFormat, RawFrame, convert_raw, yuyv_to_rgb};
 pub use hand::{
     ASSOCIATION_THRESHOLD, HandDetection, HandError, HandTracker, MAX_HANDS, PALM_NMS_THRESHOLD,
