@@ -379,36 +379,7 @@ const fn label_index(hand: Hand) -> usize {
 }
 
 fn validate_frame(frame: &Frame) -> Result<(), HandError> {
-    if frame.width == 0 || frame.height == 0 {
-        return Err(HandError::InvalidFrame {
-            reason: format!(
-                "frame dimensions {}x{} must be non-zero",
-                frame.width, frame.height
-            ),
-        });
-    }
-    let expected = usize::try_from(frame.width)
-        .ok()
-        .and_then(|width| {
-            usize::try_from(frame.height)
-                .ok()
-                .and_then(|height| width.checked_mul(height))
-        })
-        .and_then(|pixels| pixels.checked_mul(3));
-    match expected {
-        Some(expected) if expected == frame.rgb.len() => Ok(()),
-        Some(expected) => Err(HandError::InvalidFrame {
-            reason: format!(
-                "expected {expected} RGB bytes for {}x{}, found {}",
-                frame.width,
-                frame.height,
-                frame.rgb.len()
-            ),
-        }),
-        None => Err(HandError::InvalidFrame {
-            reason: format!("frame dimensions {}x{} overflow", frame.width, frame.height),
-        }),
-    }
+    crate::frame::validate_rgb_frame(frame).map_err(|reason| HandError::InvalidFrame { reason })
 }
 
 #[cfg(test)]
