@@ -1,54 +1,76 @@
-# Automated release workflow
-# Triggers on push to main, runs tests, then uses semantic-release
-# to determine version bump, update CHANGELOG.md, tag, and publish.
-
 name: Release
 
 on:
   push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
-  id-token: write
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  bundle:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            format: app
+            artifact: dixi-macos-app
+          - os: ubuntu-24.04
+            format: tar-gz
+            artifact: dixi-linux-tar
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v4
         with:
-          node-version: '20'
-
-      - name: Install dependencies
-        run: npm ci 2>/dev/null || npm install
-
-      - name: Run tests
-        run: npm run test:all
-
-  release:
-    needs: test
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
+          submodules: false
+      - uses: dtolnay/rust-toolchain@master
         with:
-          fetch-depth: 0
-
-      - uses: actions/setup-node@v7
+          toolchain: "1.100.1"
+      - uses: Swatinem/rust-cache@v2
+      - name: Build Rune CLI at the pinned revision
+        run: cargo install --locked --git https://github.com/anomalyco/rune --rev daaca0bcd83a32459fc5d83eef8cb32fd5b8331c rune-cli
+      - name: Build bundle
+        run: rune bundle --manifest-path crates/dixi-app/Cargo.toml --format ${{ matrix.format }} --camera --out-dir target/release-bundles
+      - name: Enforce 40 MB bundle budget
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          if [ "${{ matrix.format }}" = "app" ]; then
+            targets=(target/release-bundles/*.app)
+            du -sk "${targets[@]}" > /tmp/bundle-sizes.txt
+            size_kb=$(du -sk "${targets[@]}" | awk '{s+=$1} END {print s}')
+          else
+            targets=(target/release-bundles/*.tar.gz)
+            du -sk "${targets[@]}" > /tmp/bundle-sizes.txt
+            size_kb=$(du -sk "${targets[@]}" | awk '{s+=$1} END {print s}')
+          fi
+          test "${#targets[@]}" -gt 0
+          cat /tmp/bundle-sizes.txt
+          echo "bundle_kb=$size_kb limit_kb=40960"
+          test "$size_kb" -le 40960
+      - name: Package release artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          if [ "${{ matrix.format }}" = "app" ]; then
+            app=$(find target/release-bundles -maxdepth 1 -type d -name '*.app' -print -quit)
+            tar -czf "dist/Dixi-macos-${RUNNER_ARCH}.tar.gz" -C target/release-bundles "$(basename "$app")"
+          else
+            cp target/release-bundles/*.tar.gz dist/
+          fi
+      - uses: actions/upload-artifact@v4
         with:
-          node-version: '20'
-
-      - name: Install dependencies
-        run: npm ci 2>/dev/null || npm install
-
-      - name: Semantic release
-        id: release
+          name: ${{ matrix.artifact }}
+          path: dist
+      - name: Attach bundles to release
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx semantic-release
-
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber

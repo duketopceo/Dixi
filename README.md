@@ -1,389 +1,126 @@
-# Dixi - Digital Exploration and Curiosity 🎨
+# Dixi
 
-An AI-powered interactive projection system that uses computer vision, gesture recognition, and real-time AI to transform any surface into a responsive knowledge canvas.
+Dixi turns a webcam and a projector into a touchless canvas. One native binary captures frames, tracks hands and faces with ONNX Runtime, maps hands through four-point calibration, and paints interactive scenes in two Rune windows.
 
-## 🚀 Features
+The shipped `dixi` binary owns the GUI and the CLI. There is no server, browser tab, or Python process.
 
-- **Browser Vision Mode (new)**: Hand tracking runs entirely in the browser — MediaPipe WASM + GestureRecognizer on the main thread (GPU/CPU delegate self-benchmarked at startup). No Python service required. Pinch to grab shapes, pinch with both hands to scale, 4-point dwell calibration maps your camera to the projector
-- **Computer Vision**: Real-time gesture recognition using OpenCV and MediaPipe (legacy Python service mode also supported)
-- **AI Inference**: Ollama-powered AI integration for natural language understanding and generation
-- **Interactive Projection**: WebGL-based rendering for immersive visual experiences
-- **Real-time Communication**: WebSocket-based bidirectional data flow (optional in browser mode)
-- **Scalable Architecture**: Microservices design (Docker support in-progress, not required for local development)
+## Build and install
 
-## 🏗️ Architecture
+Dixi uses Rust 1.100.1 and edition 2024. The repository pins the toolchain in `rust-toolchain.toml`.
 
-**Browser Vision Mode** (default, `VITE_VISION_MODE=browser`):
+- macOS 13.4 or newer: install Xcode command line tools. Release bundles are unsigned and not notarized.
+- Linux: build on Ubuntu 24.04 with `build-essential`, `clang`, `pkg-config`, `libxkbcommon-dev`, `libwayland-dev`, `libvulkan1`, and `mesa-vulkan-drivers`. Debian 12's older `libstdc++` lacks symbols required by ONNX Runtime.
+- Install `dixi` from the checkout:
 
-```
-┌──────────────────────────────────────────┐
-│              Browser tab                  │
-│                                          │
-│  getUserMedia ──▶ TrackerClient (MediaPipe│
-│                   WASM GestureRecognizer)│
-│                        │                 │
-│                        ▼                 │
-│                  trackingStore           │
-│                        │                 │
-│              GestureShapes / HUD         │
-└──────────────────────────────────────────┘
-        optional WS for AI features
+```sh
+cargo install --locked --path crates/dixi-cli
+dixi --help
 ```
 
-**Server mode** (legacy, `VITE_VISION_MODE=server`):
+`cargo install` builds the `lean` feature set with the release size profile.
 
-```
-┌─────────────┐     ┌──────────────┐     ┌─────────────┐
-│   Frontend  │────▶│   Backend    │◀────│   Vision    │
-│   (React)   │◀────│ (Node.js +   │     │  (Python +  │
-│             │     │   Express)   │     │  MediaPipe) │
-└─────────────┘     └──────────────┘     └─────────────┘
-      │                     │                     │
-      │                     ▼                     │
-      │              ┌──────────────┐             │
-      └──────────────│   Ollama     │             │
-                     │  AI Service  │             │
-                     │  (llama3.2)  │             │
-                     └──────────────┘             │
-                            ▲                     │
-                            │                     │
-                            └─────────────────────┘
-                     (Gesture data triggers AI)
+### Build release bundles
+
+Install the pinned Rune CLI, then bundle the `dixi` executable:
+
+```sh
+cargo install --locked --git https://github.com/anomalyco/rune \
+  --rev daaca0bcd83a32459fc5d83eef8cb32fd5b8331c rune-cli
+rune bundle --manifest-path crates/dixi-app/Cargo.toml \
+  --format app --camera --out-dir target/release-bundles
 ```
 
-## 📦 Tech Stack
+Use `--format tar-gz` on Linux. The output includes the `dixi` GUI and every CLI subcommand.
 
-### Frontend
-- **React 18** with TypeScript
-- **Three.js** / **React Three Fiber** for 3D rendering
-- **Vite** for fast development and building
-- **Zustand** for state management
-- **WebSocket** for real-time updates
+## Five-minute quickstart
 
-### Backend
-- **Node.js 20** with Express
-- **TypeScript** for type safety
-- **WebSocket** (ws) for real-time communication
-- **Ollama** API integration for AI inference
-- **Axios** for HTTP client communication
+1. Connect the webcam and projector. On macOS, grant camera permission when prompted.
+2. Find the devices: `dixi cameras` and `dixi monitors`.
+3. Check the install: `dixi doctor --json`. A missing camera reports `unavailable`.
+4. Launch with `dixi` or `dixi run`. Use `--camera ID` and `--monitor ID` to select devices.
+5. In the control window, press `C` to calibrate. Dwell on each projected corner for 800 ms, or pinch and release there. Press `Esc` to cancel and restore the prior calibration.
+6. Hold a pinch over Draw or Shapes in the projected launcher. Click the control cards or press `2` and `1`.
+7. Draw by pinching to put the pen down and opening the hand to lift it. A closed fist clears the strokes.
+8. In Shapes, pinch to grab a shape and release to drop it. Pinch with the second hand to scale.
 
-### Computer Vision
-- **Python 3.11** with Flask
-- **OpenCV** for image processing
-- **MediaPipe** for hand/gesture tracking
-- **NumPy** for numerical operations
+The control window keys cover the common actions: `C` calibrate, `M` launcher, `D` debug console, `F` face overlay, `G` homography grid, `L` landmarks, `B` face box, `K` face keypoints, and `V` face mesh. `Esc` closes the active panel or cancels calibration.
 
-### Infrastructure
-- **Docker** & **Docker Compose** for containerization (planned for future cloud deployment)
-- **NVIDIA Container Runtime** for GPU support (optional)
-- **GCP Cloud Run** for scalable deployment (planned for future)
+## CLI reference
 
-## 🛠️ Installation
+`dixi` with no subcommand is the same as `dixi run`.
 
-### Prerequisites
+| Command | Purpose |
+|---|---|
+| `dixi run` | Open the control and projection windows. Accepts `--camera ID`, `--monitor ID`, `--replay BUNDLE`, and `--record BUNDLE`. |
+| `dixi cameras` | List cameras. `--json` returns an array. |
+| `dixi monitors` | List displays. `--json` returns indexed monitor records. |
+| `dixi calibrate` | Start the calibration wizard. Accepts `--camera ID`. |
+| `dixi replay BUNDLE` | Replay a landmark or frame bundle. Accepts `--scene draw\|shapes`. |
+| `dixi bench BUNDLE` | Measure latency, fps, startup, memory, and bundle size. Accepts `--smoke` and `--json`. |
+| `dixi doctor` | Check toolchain, config path, devices, models, provider, and Rune revision. |
+| `dixi logs` | Read the log file. Accepts `--lines N`, `--follow`, and `--level`. |
+| `dixi models verify` | Verify every embedded model hash. Accepts `--manifest FILE`. |
 
-- Node.js 20+
-- Python 3.11+
-- **Ollama** (required) - Install from https://ollama.ai
-- Docker & Docker Compose (planned for future cloud deployment, not needed for local development)
-- Webcam/camera (for gesture recognition)
+Global options work before or after a subcommand: `--config DIR`, `--json`, `--fps-cap N`, `--log-level LEVEL`, `--log-format text\|json`, and `--log-file PATH`. `--fps-cap` accepts 1 through 120.
 
-### Local Development
+Exit codes are stable: `0` success, `1` runtime or verification failure, and `2` invalid usage. Examples:
 
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/duketopceo/Dixi.git
-   cd Dixi
-   ```
-
-2. **Install and start Ollama** (REQUIRED)
-   ```bash
-   # Install Ollama from https://ollama.ai
-   # Then start the Ollama service:
-   ollama serve
-   
-   # In a separate terminal, pull the models:
-   ollama pull gemma3:4b      # text inference (default OLLAMA_MODEL)
-   ollama pull llava:7b       # optional, for image analysis
-   ```
-
-3. **Set up environment variables**
-   ```bash
-   cp .env.example .env
-   # Edit .env if needed (defaults work for local development)
-   ```
-
-4. **Install dependencies**
-   ```bash
-   npm install
-   npm run install:all
-   ```
-
-5. **Set up Python virtual environment** (for vision service)
-   ```bash
-   # Windows
-   python -m venv .venv
-   .venv\Scripts\activate
-   
-   # Install vision service dependencies
-   cd packages/vision
-   pip install -r requirements.txt
-   
-   # Download MediaPipe model if missing
-   # The model file should be at packages/vision/hand_landmarker.task
-   # If missing, download from:
-   # https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
-   ```
-
-6. **Start development servers**
-   ```bash
-   # Start all services
-   npm run dev
-
-   # Or start individually
-   npm run dev:backend    # Backend server (port 3001)
-   npm run dev:frontend   # Frontend dev server (port 3000)
-   
-   # Vision service (port 5001) - REQUIRED for camera feed
-   cd packages/vision
-   python main.py
-   ```
-   
-   **Important**: The vision service must be running for the camera feed to work. Without it, you'll see a black screen with an error message.
-
-### Docker Deployment
-
-> ⚠️ **Note**: Docker deployment is planned for future cloud deployment. For current development, run services locally using the commands above (npm run dev + python main.py). Focus on getting the projector interaction loop working locally first.
-
-```bash
-# Build all containers
-npm run docker:build
-
-# Start all services
-npm run docker:up
-
-# Stop all services
-npm run docker:down
+```sh
+dixi doctor --json
+dixi cameras --json
+dixi logs --lines 100 --level debug
+dixi bench --replay crates/dixi-vision/tests/fixtures/sessions/landmark_bundle --smoke
+dixi run --log-format json --log-level debug
 ```
 
-## 🎮 Usage
+## Configuration and files
 
-1. **Access the Web Interface**
-   - Open your browser to `http://localhost:3000`
-   - The interactive canvas will be displayed
+The config root resolves from `--config DIR`, then `DIXI_CONFIG_DIR`, then the platform directory:
 
-2. **Start Gesture Tracking**
-   - Click "Start Tracking" in the control panel
-   - Allow camera access when prompted
-   - Move your hands in front of the camera
+- macOS: `~/Library/Application Support/dixi`
+- Linux: `$XDG_CONFIG_HOME/dixi`, or `~/.config/dixi`
 
-3. **Interact with AI**
-   - Type queries in the AI Query input
-   - Click "Send Query" to get AI responses
-   - Responses appear in real-time on the canvas
+The root holds `settings.toml`, `calibration.json`, and `dixi.log` by default. Missing settings fall back to defaults; invalid calibration files are quarantined and the app starts uncalibrated.
 
-4. **Supported Gestures**
-   - 👋 **Wave**: Triggers AI-generated description of the gesture
-   - 👉 **Point**: Direct interaction (coordinates sent to AI)
-   - 🤏 **Pinch**: Selection/grab action (coordinates sent to AI)
-
-## 📡 API Endpoints
-
-### Backend (Port 3001)
-
-#### Health Check
-```
-GET /health
+```toml
+camera_id = "camera-id"
+monitor_id = "monitor-id"
+fps_cap = 30
+execution_provider = "auto"
+log_level = "info"
+log_format = "text"
+face_tracking = true
+face_overlay = false
 ```
 
-#### Gesture Endpoints
-```
-GET  /api/gestures          # Get current gesture
-POST /api/gestures/start    # Start tracking
-POST /api/gestures/stop     # Stop tracking
-POST /api/gestures/process  # Process gesture event
-```
+`execution_provider` accepts `auto`, `cpu`, or `coreml`. Runtime is local-only: models are embedded, and the app makes no network calls.
 
-#### AI Endpoints
-```
-GET  /api/ai/status         # Get model status
-POST /api/ai/initialize     # Initialize AI model
-POST /api/ai/infer          # Generate inference
-POST /api/ai/stream         # Stream inference
+## Development
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+python3 scripts/test_check_rune_pins.py
+cargo test -p dixi-cli --features devtools --test scene_snapshots
 ```
 
-#### Projection Endpoints
-```
-GET  /api/projection/status   # Get projection status
-POST /api/projection/mapping  # Update mapping
-POST /api/projection/content  # Update content
-```
+The scene snapshot test renders PNGs headlessly and is gated to macOS in CI. Snapshots require the development-only `devtools` feature, which release bundles exclude. The snapshot command is also available directly:
 
-### Vision Service (Port 5001)
-
-```
-GET  /health              # Health check
-GET  /gesture             # Get current gesture
-POST /gesture/start       # Start tracking
-POST /gesture/stop        # Stop tracking
-GET  /status              # Service status
+```sh
+cargo run -p dixi-cli --features devtools -- --snap out.png --window projection --scene draw --size 1280x720
 ```
 
-## 🔧 Configuration
+## Docs
 
-### Environment Variables
+- [Rewrite plan](docs/plans/2026-12-29-1344-feat-dixi-rewrite-plan.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Models](docs/MODELS.md)
+- [Scenes](docs/SCENES.md)
+- [Roadmap](ROADMAP.md)
 
-```env
-# Backend
-NODE_ENV=development
-PORT=3001
-FRONTEND_URL=http://localhost:3000
-WS_PORT=3002
+The legacy TypeScript, Node, and Python stack lives on the `legacy` branch.
 
-# Vision Service
-VISION_SERVICE_URL=http://localhost:5001
-VISION_SERVICE_PORT=5001
+## License
 
-# Vision Service Performance Configuration
-FRAME_SKIP_INTERVAL=2              # Process every Nth frame (1-5, default: 2 for ~15 FPS)
-ENABLE_FACE_TRACKING=true          # Enable face detection (default: true)
-ENABLE_POSE_TRACKING=true          # Enable pose detection (default: true)
-BACKEND_PUSH_COOLDOWN_MS=500       # Time between backend updates in ms (default: 500)
-ADAPTIVE_FPS=false                 # Enable adaptive FPS (reduces to 10 FPS when idle, default: false)
-
-# Ollama Configuration (REQUIRED)
-OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_MODEL=gemma3:4b
-OLLAMA_VISION_MODEL=llava:7b
-```
-
-### Performance Optimization
-
-The vision service supports several configuration options to reduce compute usage by 60-70%:
-
-- **Frame Skip Interval**: Process every Nth frame (default: 2). Higher values reduce compute but may affect responsiveness.
-  - `1` = ~30 FPS (full processing)
-  - `2` = ~15 FPS (50% reduction, recommended)
-  - `3` = ~10 FPS (67% reduction)
-  - `4` = ~7.5 FPS (75% reduction)
-  - `5` = ~6 FPS (80% reduction)
-
-- **Optional Models**: Disable face or pose tracking to save additional 30-50% compute when not needed.
-
-- **Backend Push Cooldown**: Increase from default 500ms to reduce network traffic and backend load.
-
-- **Adaptive FPS**: Automatically reduces to 10 FPS when idle (no activity for 5+ seconds), increases to 15-30 FPS when active.
-
-These settings can be configured via environment variables or through the Model Configuration panel in the Control Panel UI.
-
-## 🚀 Deployment
-
-### Firebase Hosting
-
-1. **Install Firebase CLI**
-   ```bash
-   npm install -g firebase-tools
-   ```
-
-2. **Login to Firebase**
-   ```bash
-   firebase login
-   ```
-
-3. **Setup Firebase** (first time only)
-   ```bash
-   # Windows PowerShell
-   .\scripts\setup_firebase.ps1
-   
-   # Or manually:
-   # Update .firebaserc with your Firebase project ID
-   # firebase use --add  # Select or create a project
-   ```
-
-4. **Build frontend**
-   ```bash
-   npm run build:frontend
-   ```
-
-5. **Deploy to Firebase**
-   ```bash
-   # Deploy everything
-   firebase deploy
-   
-   # Or deploy only hosting
-   firebase deploy --only hosting
-   
-   # Or deploy only functions (backend)
-   firebase deploy --only functions
-   ```
-
-### GCP Cloud Run
-
-> ⚠️ **Note**: Cloud Run deployment is planned for future. Current focus is on local projector interaction. Docker and cloud deployment will be revisited once core projector functionality is stable and tested.
-
-1. **Build and push containers**
-   ```bash
-   gcloud builds submit --tag gcr.io/PROJECT_ID/dixi-backend packages/backend
-   gcloud builds submit --tag gcr.io/PROJECT_ID/dixi-frontend packages/frontend
-   gcloud builds submit --tag gcr.io/PROJECT_ID/dixi-vision packages/vision
-   ```
-
-2. **Deploy services**
-   ```bash
-   gcloud run deploy dixi-backend --image gcr.io/PROJECT_ID/dixi-backend
-   gcloud run deploy dixi-frontend --image gcr.io/PROJECT_ID/dixi-frontend
-   gcloud run deploy dixi-vision --image gcr.io/PROJECT_ID/dixi-vision
-   ```
-
-## 🤝 Contributing
-
-Contributions are welcome! Please see our [Contributing Guidelines](./CONTRIBUTING.md) for details on:
-
-- Setting up your development environment
-- Our branch structure (`main` and `development`)
-- Submitting Pull Requests
-- Code style guidelines
-- Testing requirements
-
-Quick start for contributors:
-```bash
-# Fork and clone the repository
-git clone https://github.com/your-username/Dixi.git
-cd Dixi
-
-# Create a feature branch from development
-git checkout development
-git checkout -b feature/your-feature-name
-
-# Make changes, commit, and push
-git push origin feature/your-feature-name
-
-# Open a PR targeting the development branch
-```
-
-See [BRANCH_STRUCTURE.md](./BRANCH_STRUCTURE.md) for detailed branch workflow.
-
-## 📄 License
-
-MIT License - see LICENSE file for details
-
-## 🙏 Acknowledgments
-
-- MediaPipe for gesture recognition
-- Ollama for AI inference
-- Three.js for 3D rendering
-- OpenCV for computer vision
-
-## 📞 Support
-
-For issues and questions, please open an issue on GitHub.
-
----
-
-Built with ❤️ for interactive AI experiences
-
----
-
-## AI-Assisted Development
-
-This project uses AI-assisted development tools including [Cursor](https://cursor.com), [Claude Code](https://claude.ai), and [GitHub Copilot](https://github.com/features/copilot). All AI-generated code is reviewed by the maintainer before merge. See `AGENTS.md` for AI agent rules and constraints.
+MIT. See `LICENSE`.

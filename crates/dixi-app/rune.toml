@@ -1,0 +1,12 @@
+[bundle]
+package = "dixi-cli"
+bin = "dixi"
+no_default_features = true
+features = ["lean"]
+name = "Dixi"
+id = "dev.dixi.canvas"
+version = "0.1.0"
+min_macos = "13.4"
+category = "Graphics and Design"
+copyright = "MIT"
+usage = { NSCameraUsageDescription = "Dixi uses the camera to track hand gestures for touchless drawing." }

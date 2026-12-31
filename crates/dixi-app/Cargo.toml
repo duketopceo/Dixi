@@ -1,0 +1,39 @@
+[package]
+name = "dixi-app"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+dixi-core = { path = "../dixi-core" }
+dixi-vision = { path = "../dixi-vision" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "daaca0bcd83a32459fc5d83eef8cb32fd5b8331c", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+
+[features]
+default = ["devtools"]
+devtools = ["rune/devtools"]
+lean = [
+  "rune/full-runtime",
+  "rune/metal-backend",
+  "rune/x11",
+  "rune/uber-shaders",
+  "rune/text-full",
+  "rune/embedded-fonts",
+  "rune/png",
+  "rune/cpu-boot",
+  "rune/css-grid",
+  "rune/retained-paint",
+  "rune/accessibility",
+  "rune/a11y-tree",
+]
+
+
+[dev-dependencies]
+dixi-vision = { path = "../dixi-vision" }
+
+[lints]
+workspace = true

@@ -1,0 +1,29 @@
+[package]
+name = "dixi-vision"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dixi-core = { path = "../dixi-core" }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+nokhwa = { version = "0.10", default-features = false, features = ["input-native"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "copy-dylibs", "api-31", "tls-rustls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+tracing = "0.1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "copy-dylibs", "api-31", "coreml", "tls-rustls"] }
+
+[build-dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+tracing-subscriber = { version = "0.3", features = ["fmt", "std"] }
+
+[lints]
+workspace = true

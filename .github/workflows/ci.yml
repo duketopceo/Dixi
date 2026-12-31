@@ -1,129 +1,53 @@
-name: CI/CD Pipeline
-
-permissions:
-  contents: read
+name: CI
 
 on:
   push:
-    branches: [ main, dev, copilot/** ]
+    branches: [main]
   pull_request:
-    branches: [ main, dev ]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  backend-tests:
-    name: Backend Tests
-    runs-on: ubuntu-latest
-
+  check:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
     steps:
-      - uses: actions/checkout@v7
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
+      - uses: actions/checkout@v4
         with:
-          node-version: '20'
-          cache: 'npm'
-          cache-dependency-path: package-lock.json
-
-      - name: Install dependencies (workspace root)
-        run: npm ci
-
+          submodules: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
       - name: Build
-        working-directory: packages/backend
-        run: npm run build
-
-      - name: Test
-        working-directory: packages/backend
-        run: npm test
-
-  frontend-tests:
-    name: Frontend Tests
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '20'
-          cache: 'npm'
-          cache-dependency-path: package-lock.json
-
-      - name: Install dependencies (workspace root)
-        run: npm ci
-
-      - name: Typecheck + Build
-        working-directory: packages/frontend
-        run: npm run build:check
-
-      - name: Test
-        working-directory: packages/frontend
-        run: npx vitest run
-
-  vision-tests:
-    name: Vision Service Tests
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Setup Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-          cache: 'pip'
-          cache-dependency-path: packages/vision/requirements.txt
-
-      - name: Install dependencies
-        working-directory: packages/vision
+        run: cargo build --workspace
+      - name: Rune pin check
         run: |
-          pip install -r requirements.txt
-          pip install pytest pytest-cov flake8
-
-      # E9/F63/F7/F82 = syntax errors, undefined names — must fail the build
-      - name: Lint
-        working-directory: packages/vision
-        run: flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
-
-      - name: Test
-        working-directory: packages/vision
-        run: pytest
-
-  docker-build:
-    name: Docker Build Test
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build Backend Image
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          file: ./packages/backend/Dockerfile
-          push: false
-          tags: dixi-backend:test
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Build Frontend Image
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          file: ./packages/frontend/Dockerfile
-          push: false
-          tags: dixi-frontend:test
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Build Vision Image
-        uses: docker/build-push-action@v5
-        with:
-          context: ./packages/vision
-          push: false
-          tags: dixi-vision:test
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          git -C /tmp clone --quiet --filter=blob:none --no-checkout https://github.com/anomalyco/rune rune-src-check
+          git -C /tmp/rune-src-check show daaca0bcd83a32459fc5d83eef8cb32fd5b8331c:Cargo.toml > /tmp/rune-cargo.toml
+          python3 scripts/check-rune-pins.py --rune-manifest /tmp/rune-cargo.toml --manifest Cargo.toml --lock Cargo.lock
+          python3 scripts/test_check_rune_pins.py
+      - name: Model manifest
+        run: cargo test -p dixi-vision --test models_manifest
+      - name: UI snapshots
+        if: runner.os == 'macOS'
+        run: cargo test -p dixi-cli --features devtools --test scene_snapshots
+      - name: CLI contract and bench smoke
+        run: |
+          cargo test -p dixi-cli --test cli_contract --test bench_contract
+          cargo run -q -p dixi-cli -- --json bench --replay crates/dixi-vision/tests/fixtures/sessions/landmark_bundle --smoke
+      - name: Docs line count
+        run: test "$(wc -l < docs/SCENES.md)" -lt 200
