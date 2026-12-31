@@ -217,3 +217,35 @@ fn unsupported_version_and_provider_names_are_rejected() {
         other => panic!("expected version rejection, got {other:?}"),
     }
 }
+
+#[test]
+fn models_doc_matches_manifest_attribution_and_hashes() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/MODELS.md");
+    let doc = match fs::read_to_string(&path) {
+        Ok(doc) => doc,
+        Err(error) => panic!("failed to read {}: {error}", path.display()),
+    };
+    let manifest = match parse_manifest(MANIFEST_JSON) {
+        Ok(manifest) => manifest,
+        Err(error) => panic!("embedded manifest must parse: {error}"),
+    };
+    for entry in &manifest.models {
+        for required in [
+            entry.file.as_str(),
+            entry.sha256.as_str(),
+            entry.license.as_str(),
+            entry.upstream.as_str(),
+        ] {
+            assert!(
+                doc.contains(required),
+                "docs/MODELS.md is missing {required}"
+            );
+        }
+        let shape = format!("{:?}", entry.input_shape);
+        assert!(
+            doc.contains(&shape),
+            "docs/MODELS.md is missing input shape {shape} for {}",
+            entry.file
+        );
+    }
+}

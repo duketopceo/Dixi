@@ -1,6 +1,7 @@
 [bundle]
-package = "dixi-app"
-bin = "dixi-ui"
+package = "dixi-cli"
+bin = "dixi"
+no_default_features = true
 features = ["lean"]
 name = "Dixi"
 id = "dev.dixi.canvas"

@@ -9,7 +9,7 @@ Dixi is a four-crate Rust workspace. Pure state and math stay in `dixi-core`. Ca
 | `dixi-core` | Gesture classification, homography, calibration state, scene reducers, clock, metrics ring, log buffer, settings |
 | `dixi-vision` | Camera backends, five embedded models, ONNX sessions and decoding, recording, bundles, deterministic replay |
 | `dixi-app` | Engine state machine, background worker, monitor selection, Rune windows and overlays, snapshots |
-| `dixi-cli` | `run`, `cameras`, `monitors`, `calibrate`, `replay`, `bench`, `doctor`, `logs`, and `models verify` |
+| `dixi-cli` | The `dixi` binary: CLI commands, native launch, and headless snapshots |
 
 ## Pipeline
 
@@ -27,8 +27,8 @@ A scene is a pure `Scene` reducer from `SceneFrame` to a render model. Views map
 
 ## Feature flags
 
-`dixi-app` defaults to `devtools`. The `lean` feature enables the full Rune runtime, Metal backend, X11, text, PNG, and accessibility support used by `dixi-ui`, snapshots, and bundles.
+`dixi-app` defaults to `devtools` for workspace tests. `dixi-cli` defaults to `lean`, which enables the Rune runtime, Metal backend, X11, text, PNG, and accessibility support. The optional `devtools` feature enables Rune headless snapshots for development. Lean release builds exclude devtools and reject snapshot flags.
 
 ## Packaging
 
-`rune.toml` drives `rune bundle` with the `lean` feature and camera usage text. Release profiles use size optimization, fat LTO, one codegen unit, abort-on-panic, and symbol stripping. The macOS build links the compiler runtime explicitly for CoreML symbols.
+`crates/dixi-app/rune.toml` drives `rune bundle` for the `dixi-cli` package and its `dixi` binary. It disables default features, enables `lean`, and adds camera usage text. The bundled executable contains the GUI and every CLI subcommand. Release profiles use size optimization, fat LTO, one codegen unit, abort-on-panic, and symbol stripping. The macOS build links the compiler runtime explicitly for CoreML symbols.

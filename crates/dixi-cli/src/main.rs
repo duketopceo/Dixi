@@ -148,6 +148,39 @@ enum ModelsCommand {
 }
 
 fn main() -> ExitCode {
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    if raw_args.iter().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--snap" | "--tree" | "--html" | "--script" | "--list-windows"
+        )
+    }) {
+        let options = NativeLaunchOptions {
+            settings: Settings::default(),
+            config_root: resolve_config_root(None),
+            camera_id: None,
+            monitor_id: None,
+            replay: None,
+            record: None,
+            start_calibration: false,
+        };
+        #[cfg(feature = "devtools")]
+        {
+            return match dixi_app::launch_native(options) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) => {
+                    eprintln!("dixi: {err}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        #[cfg(not(feature = "devtools"))]
+        {
+            let _ = options;
+            eprintln!("dixi: snapshot flags require a build with the devtools feature");
+            return ExitCode::from(2);
+        }
+    }
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(err) => {

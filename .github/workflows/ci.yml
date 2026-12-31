@@ -44,7 +44,7 @@ jobs:
         run: cargo test -p dixi-vision --test models_manifest
       - name: UI snapshots
         if: runner.os == 'macOS'
-        run: cargo test -p dixi-app --features lean --test scene_snapshots
+        run: cargo test -p dixi-cli --features devtools --test scene_snapshots
       - name: CLI contract and bench smoke
         run: |
           cargo test -p dixi-cli --test cli_contract --test bench_contract

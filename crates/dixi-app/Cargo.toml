@@ -31,9 +31,6 @@ lean = [
   "rune/a11y-tree",
 ]
 
-[[bin]]
-name = "dixi-ui"
-path = "src/bin/dixi_ui.rs"
 
 [dev-dependencies]
 dixi-vision = { path = "../dixi-vision" }

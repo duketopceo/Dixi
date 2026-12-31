@@ -11,9 +11,14 @@ repository.workspace = true
 name = "dixi"
 path = "src/main.rs"
 
+[features]
+default = ["lean"]
+lean = ["dixi-app/lean"]
+devtools = ["dixi-app/devtools"]
+
 [dependencies]
 clap = { version = "4", features = ["derive"] }
-dixi-app = { path = "../dixi-app" }
+dixi-app = { path = "../dixi-app", default-features = false }
 dixi-core = { path = "../dixi-core" }
 dixi-vision = { path = "../dixi-vision" }
 serde = { version = "1", features = ["derive"] }

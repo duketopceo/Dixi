@@ -1,10 +1,10 @@
-#![cfg(feature = "lean")]
+#![cfg(feature = "devtools")]
 
 use std::process::Command;
 
 #[test]
 fn projection_scenes_render_pngs_at_1280x720() {
-    let binary = env!("CARGO_BIN_EXE_dixi-ui");
+    let binary = env!("CARGO_BIN_EXE_dixi");
     let root = std::env::temp_dir().join(format!("dixi-snapshot-test-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     for scene in [
