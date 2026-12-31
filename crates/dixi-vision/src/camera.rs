@@ -500,23 +500,37 @@ fn parse_camera_index(id: &str) -> Result<nokhwa::utils::CameraIndex, String> {
 
 type OpenCameraResult = Result<(nokhwa::Camera, nokhwa::utils::FrameFormat), String>;
 
-fn open_nokhwa_camera(index: &nokhwa::utils::CameraIndex, device: &str) -> OpenCameraResult {
-    use nokhwa::utils::{RequestedFormat, RequestedFormatType};
+fn select_yuyv_format(
+    formats: &[nokhwa::utils::CameraFormat],
+) -> Option<nokhwa::utils::CameraFormat> {
+    formats
+        .iter()
+        .filter(|format| format.format() == nokhwa::utils::FrameFormat::YUYV)
+        .copied()
+        .max_by_key(|format| (format.frame_rate(), format.resolution()))
+}
 
-    let preferred = RequestedFormat::new::<nokhwa::pixel_format::YuyvFormat>(
-        RequestedFormatType::AbsoluteHighestFrameRate,
-    );
-    let fallback =
-        RequestedFormat::new::<nokhwa::pixel_format::YuyvFormat>(RequestedFormatType::None);
-    let mut camera = match nokhwa::Camera::new(index.clone(), preferred) {
-        Ok(camera) => camera,
-        Err(first_error) => {
-            eprintln!(
-                "camera {device}: preferred YUYV format unavailable ({first_error}); using nearest supported format"
-            );
-            nokhwa::Camera::new(index.clone(), fallback).map_err(|err| err.to_string())?
-        }
-    };
+fn open_nokhwa_camera(index: &nokhwa::utils::CameraIndex, device: &str) -> OpenCameraResult {
+    use nokhwa::utils::{FrameFormat, RequestedFormat, RequestedFormatType};
+
+    let yuyv_only = RequestedFormat::with_formats(RequestedFormatType::None, &[FrameFormat::YUYV]);
+    let mut camera = nokhwa::Camera::new(index.clone(), yuyv_only)
+        .map_err(|err| format!("camera {device}: YUYV negotiation failed: {err}"))?;
+    let compatible = camera
+        .compatible_camera_formats()
+        .map_err(|err| format!("camera {device}: cannot list compatible formats: {err}"))?;
+    let selected = select_yuyv_format(&compatible).ok_or_else(|| {
+        format!(
+            "camera {device}: no YUYV format among {} compatible formats",
+            compatible.len()
+        )
+    })?;
+    camera
+        .set_camera_requset(RequestedFormat::with_formats(
+            RequestedFormatType::Exact(selected),
+            &[FrameFormat::YUYV],
+        ))
+        .map_err(|err| format!("camera {device}: cannot select YUYV {selected}: {err}"))?;
     camera.open_stream().map_err(|err| err.to_string())?;
     let format = camera.camera_format().format();
     Ok((camera, format))
@@ -687,8 +701,8 @@ impl Drop for NokhwaSource {
 
 #[cfg(test)]
 mod tests {
-    use super::{camera_index_id, parse_camera_index};
-    use nokhwa::utils::CameraIndex;
+    use super::{camera_index_id, parse_camera_index, select_yuyv_format};
+    use nokhwa::utils::{CameraFormat, CameraIndex, FrameFormat, Resolution};
 
     #[test]
     fn numeric_ids_parse_as_indexes() {
@@ -708,5 +722,35 @@ mod tests {
     fn empty_ids_are_rejected() {
         let error = parse_camera_index("").expect_err("empty id is rejected");
         assert!(error.contains("empty"));
+    }
+
+    #[test]
+    fn selects_highest_frame_rate_yuyv_format() {
+        let formats = vec![
+            CameraFormat::new_from(1920, 1080, FrameFormat::MJPEG, 60),
+            CameraFormat::new_from(1280, 720, FrameFormat::YUYV, 10),
+            CameraFormat::new_from(640, 480, FrameFormat::YUYV, 30),
+            CameraFormat::new_from(800, 600, FrameFormat::YUYV, 20),
+        ];
+        let selected = select_yuyv_format(&formats).expect("YUYV exists");
+        assert_eq!(selected.format(), FrameFormat::YUYV);
+        assert_eq!(selected.resolution(), Resolution::new(640, 480));
+        assert_eq!(selected.frame_rate(), 30);
+    }
+
+    #[test]
+    fn prefers_highest_resolution_at_equal_frame_rate() {
+        let formats = vec![
+            CameraFormat::new_from(640, 480, FrameFormat::YUYV, 30),
+            CameraFormat::new_from(1280, 720, FrameFormat::YUYV, 30),
+        ];
+        let selected = select_yuyv_format(&formats).expect("YUYV exists");
+        assert_eq!(selected.resolution(), Resolution::new(1280, 720));
+    }
+
+    #[test]
+    fn rejects_format_lists_without_yuyv() {
+        let formats = vec![CameraFormat::new_from(1920, 1080, FrameFormat::MJPEG, 60)];
+        assert!(select_yuyv_format(&formats).is_none());
     }
 }
