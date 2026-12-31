@@ -193,7 +193,9 @@ pub fn init_logging(options: &LogOptions) -> LogHandle {
         minimum: options.level,
     };
     let filter = tracing_subscriber::filter::LevelFilter::from_level(tracing_level(options.level));
-    let _ = registry().with(filter).with(layer).try_init();
+    if let Err(err) = registry().with(filter).with(layer).try_init() {
+        eprintln!("dixi: logging subscriber was not installed: {err}");
+    }
     LogHandle { ring }
 }
 
