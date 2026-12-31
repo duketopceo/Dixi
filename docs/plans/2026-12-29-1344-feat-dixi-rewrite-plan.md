@@ -745,7 +745,7 @@ After v1, the deferred list is the roadmap input: auto-calibration, occlusion ma
 | Replay determinism | `cargo test -p dixi-vision --test replay` | Identical outputs across runs | CI |
 | CLI contract | `cargo test -p dixi-cli --test cli_contract --test bench_contract` | Exit codes and JSON shapes hold | CI |
 | Device-less doctor | `dixi doctor --json` | Exit 0; missing camera reported unavailable | CI |
-| UI snapshots | `cargo test -p dixi-app` | Snapshots generated and compared; tree assertions pass | CI headless; PNGs reviewed |
+| UI snapshots | `cargo test -p dixi-cli --features devtools --test scene_snapshots` | Snapshots generated and compared; tree assertions pass | CI headless; PNGs reviewed |
 | Rune pin | `python3 scripts/check-rune-pins.py` | Pinned revision consistent | CI |
 | Latency | `dixi bench --replay <ref-720p> --json` | `latency_p95` under 50 ms; fps 24 or higher | Reference machine |
 | Startup | Same bench | `startup_ms` under 2000 | Reference machine |
