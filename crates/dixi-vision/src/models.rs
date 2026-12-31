@@ -6,8 +6,10 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::io::Read;
 use std::str::FromStr;
 
+use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -69,15 +71,31 @@ impl ModelId {
     }
 
     /// Raw ONNX bytes compiled into the binary.
-    pub fn bytes(self) -> &'static [u8] {
+    ///
+    /// Models are gzip-compressed at build time to keep the bundle small. Each
+    /// call returns an owned copy and drops the decompression buffer on exit.
+    pub fn bytes(self) -> Vec<u8> {
         match self {
-            ModelId::PalmDetection => include_bytes!("../assets/models/palm_detection.onnx"),
-            ModelId::HandLandmarks => include_bytes!("../assets/models/hand_landmarks.onnx"),
-            ModelId::FaceDetection => include_bytes!("../assets/models/face_detector.onnx"),
-            ModelId::FaceLandmarks => {
-                include_bytes!("../assets/models/face_landmarks_detector.onnx")
-            }
-            ModelId::FaceBlendshapes => include_bytes!("../assets/models/face_blendshapes.onnx"),
+            ModelId::PalmDetection => decode_model(
+                "palm_detection.onnx",
+                include_bytes!(concat!(env!("OUT_DIR"), "/palm_detection.onnx.gz")),
+            ),
+            ModelId::HandLandmarks => decode_model(
+                "hand_landmarks.onnx",
+                include_bytes!(concat!(env!("OUT_DIR"), "/hand_landmarks.onnx.gz")),
+            ),
+            ModelId::FaceDetection => decode_model(
+                "face_detector.onnx",
+                include_bytes!(concat!(env!("OUT_DIR"), "/face_detector.onnx.gz")),
+            ),
+            ModelId::FaceLandmarks => decode_model(
+                "face_landmarks_detector.onnx",
+                include_bytes!(concat!(env!("OUT_DIR"), "/face_landmarks_detector.onnx.gz")),
+            ),
+            ModelId::FaceBlendshapes => decode_model(
+                "face_blendshapes.onnx",
+                include_bytes!(concat!(env!("OUT_DIR"), "/face_blendshapes.onnx.gz")),
+            ),
         }
     }
 
@@ -357,6 +375,15 @@ pub fn verify_manifest<B: AsRef<[u8]>>(
         }
     }
     Ok(manifest)
+}
+
+fn decode_model(name: &str, compressed: &[u8]) -> Vec<u8> {
+    let mut decoder = GzDecoder::new(compressed);
+    let mut raw = Vec::new();
+    if let Err(error) = decoder.read_to_end(&mut raw) {
+        panic!("failed to decompress embedded model {name}: {error}");
+    }
+    raw
 }
 
 /// Verifies the compiled-in manifest against the compiled-in model bytes.

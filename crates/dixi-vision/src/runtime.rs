@@ -534,7 +534,7 @@ fn commit_session(
         ResolvedProvider::Coreml => coreml_builder(builder, id)?,
     };
     builder
-        .commit_from_memory(id.bytes())
+        .commit_from_memory(&id.bytes())
         .map_err(|error| RuntimeError::Session {
             model: id,
             reason: error.to_string(),

@@ -25,6 +25,8 @@ todo = "deny"
 unimplemented = "deny"
 
 [profile.release]
-lto = true
+opt-level = "z"
+lto = "fat"
 codegen-units = 1
-strip = "symbols"
+panic = "abort"
+strip = true

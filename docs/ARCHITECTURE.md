@@ -31,4 +31,4 @@ A scene is a pure `Scene` reducer from `SceneFrame` to a render model. Views map
 
 ## Packaging
 
-`rune.toml` drives `rune bundle` with the `lean` feature and camera usage text. Release profiles use LTO, one codegen unit, and symbol stripping.
+`rune.toml` drives `rune bundle` with the `lean` feature and camera usage text. Release profiles use size optimization, fat LTO, one codegen unit, abort-on-panic, and symbol stripping. The macOS build links the compiler runtime explicitly for CoreML symbols.

@@ -14,7 +14,7 @@ fn manifest_value() -> Value {
     }
 }
 
-fn embedded_lookup(file: &str) -> Option<&'static [u8]> {
+fn embedded_lookup(file: &str) -> Option<Vec<u8>> {
     ModelId::from_file(file).map(ModelId::bytes)
 }
 
@@ -45,7 +45,7 @@ fn embedded_manifest_matches_embedded_assets() {
         let bytes = entry.id.bytes();
         assert!(!bytes.is_empty(), "{} bytes must be embedded", entry.id);
         assert_eq!(
-            sha256_hex(bytes),
+            sha256_hex(&bytes),
             entry.sha256,
             "{} digest must match embedded bytes",
             entry.file
@@ -120,7 +120,7 @@ fn tampered_temp_manifest_digest_is_rejected() {
 fn tampered_asset_bytes_are_rejected() {
     let result = verify_manifest(MANIFEST_JSON, |file| {
         let id = ModelId::from_file(file)?;
-        let mut bytes = id.bytes().to_vec();
+        let mut bytes = id.bytes();
         if id == ModelId::HandLandmarks {
             bytes[0] ^= 0xff;
         }
