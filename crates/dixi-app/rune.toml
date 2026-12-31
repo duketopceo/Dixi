@@ -1,0 +1,10 @@
+[bundle]
+package = "dixi-app"
+bin = "dixi-ui"
+features = ["lean"]
+name = "Dixi"
+id = "dev.dixi.canvas"
+version = "0.1.0"
+category = "Graphics and Design"
+copyright = "MIT"
+usage = { NSCameraUsageDescription = "Dixi uses the camera to track hand gestures for touchless drawing." }

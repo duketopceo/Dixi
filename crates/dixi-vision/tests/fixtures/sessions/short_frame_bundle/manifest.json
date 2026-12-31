@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "kind": "frames",
+  "created_unix_ms": 0,
+  "settings": {
+    "camera_id": null,
+    "monitor_id": null,
+    "fps_cap": 30,
+    "execution_provider": "auto",
+    "log_level": "info",
+    "log_format": "text",
+    "log_file": null,
+    "face_tracking": true,
+    "face_overlay": false
+  },
+  "model_hashes": [],
+  "rune_revision": "daaca0bcd83a32459fc5d83eef8cb32fd5b8331c",
+  "width": 8,
+  "height": 8,
+  "entries": [
+    {
+      "sequence": 0,
+      "timestamp_ms": 0,
+      "file": "frames/000000.z",
+      "sha256": "9a406e5285b7fe8de49722e855250c388f7a987b977698318d33fb78faaa0bfa"
+    },
+    {
+      "sequence": 1,
+      "timestamp_ms": 50,
+      "file": "frames/000001.z",
+      "sha256": "454d5304ff780025d71323b5d01d4b1bb33fea380f7af6499d7c1ad09ec25258"
+    }
+  ]
+}

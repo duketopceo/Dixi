@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "kind": "landmarks",
+  "created_unix_ms": 0,
+  "settings": {
+    "camera_id": null,
+    "monitor_id": null,
+    "fps_cap": 30,
+    "execution_provider": "auto",
+    "log_level": "info",
+    "log_format": "text",
+    "log_file": null,
+    "face_tracking": true,
+    "face_overlay": false
+  },
+  "model_hashes": [],
+  "rune_revision": "daaca0bcd83a32459fc5d83eef8cb32fd5b8331c",
+  "width": null,
+  "height": null,
+  "entries": [
+    {
+      "sequence": 0,
+      "timestamp_ms": 0,
+      "file": "landmarks/000000.json",
+      "sha256": "1b2ee9e708456d87444d923ad9077cd9603898c4ae306c0a44ca0f171ce00d5f"
+    },
+    {
+      "sequence": 1,
+      "timestamp_ms": 100,
+      "file": "landmarks/000001.json",
+      "sha256": "956cd53e73a58783fbc70da7ec6ab2f2b62799a16d20a7c928b460d0e3e67ca1"
+    }
+  ]
+}

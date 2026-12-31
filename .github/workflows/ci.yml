@@ -34,3 +34,20 @@ jobs:
         run: cargo test --workspace
       - name: Build
         run: cargo build --workspace
+      - name: Rune pin check
+        run: |
+          git -C /tmp clone --quiet --filter=blob:none --no-checkout https://github.com/anomalyco/rune rune-src-check
+          git -C /tmp/rune-src-check show daaca0bcd83a32459fc5d83eef8cb32fd5b8331c:Cargo.toml > /tmp/rune-cargo.toml
+          python3 scripts/check-rune-pins.py --rune-manifest /tmp/rune-cargo.toml --manifest Cargo.toml --lock Cargo.lock
+          python3 scripts/test_check_rune_pins.py
+      - name: Model manifest
+        run: cargo test -p dixi-vision --test models_manifest
+      - name: UI snapshots
+        if: runner.os == 'macOS'
+        run: cargo test -p dixi-app --features lean --test scene_snapshots
+      - name: CLI contract and bench smoke
+        run: |
+          cargo test -p dixi-cli --test cli_contract --test bench_contract
+          cargo run -q -p dixi-cli -- --json bench --replay crates/dixi-vision/tests/fixtures/sessions/landmark_bundle --smoke
+      - name: Docs line count
+        run: test "$(wc -l < docs/SCENES.md)" -lt 200

@@ -7,7 +7,10 @@ pub mod frame;
 pub mod hand;
 mod imageops;
 pub mod models;
+pub mod record;
+pub mod replay;
 pub mod runtime;
+pub mod source;
 
 #[cfg(test)]
 pub(crate) static MODEL_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -38,3 +41,11 @@ pub use runtime::{
     LoadedModel, ModelOutput, ProviderParseError, ResolvedProvider, Runtime, RuntimeError,
     WarmupReport, parse_provider,
 };
+
+pub use record::{record_frame_bundle, record_landmark_bundle};
+pub use replay::{
+    BUNDLE_MANIFEST_FILE, BUNDLE_VERSION, BundleEntry, BundleKind, BundleManifest, FrameReplay,
+    FrameTrackingReplay, LandmarkReplay, RUNE_REVISION, RecordedCursor, RecordedFrame,
+    RecordedHand, ReplayError, TrackedReplay, load_bundle,
+};
+pub use source::{FrameSource, LiveSource, SourceItem};

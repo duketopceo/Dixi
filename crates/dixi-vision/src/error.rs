@@ -15,4 +15,6 @@ pub enum CameraError {
     InvalidFrame { device: String, reason: String },
     #[error("invalid frame buffer: {reason}")]
     InvalidBuffer { reason: String },
+    #[error("failed to start capture thread: {reason}")]
+    ThreadSpawn { reason: String },
 }

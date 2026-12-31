@@ -1,28 +1,40 @@
 # Dixi
 
-Dixi turns a webcam and a projector into a touchless canvas. One native binary captures the camera, tracks hands and faces on ONNX Runtime, maps them onto the projection through a four-point calibration, and draws interactive scenes on a GPU canvas.
+Dixi turns a webcam and a projector into a touchless canvas. It captures frames, tracks hands and faces with ONNX Runtime, maps hands onto the projection through four-point calibration, and paints interactive scenes. The native runtime is Rust with Rune windows.
 
-Dixi is a Rust workspace. The legacy TypeScript, Node, and Python stack lives on the `legacy` branch.
-
-## Status
-
-The native rewrite is in progress. See `docs/plans/2026-12-29-1344-feat-dixi-rewrite-plan.md` for the product contract, units, and verification gates.
-
-## Build
+## Commands
 
 ```sh
-cargo build --workspace
-cargo test --workspace
+dixi run --preview                 # live control and projection windows
+dixi calibrate                     # four-corner calibration wizard
+dixi replay path/to/bundle         # deterministic replay summary
+dixi bench --replay path/to/bundle --smoke
+dixi doctor --json
+dixi logs --lines 100
+dixi models verify
 ```
 
-## Layout
+Global flags include `--config DIR`, `--json`, `--fps-cap N`, `--log-level`, `--log-format json`, and `--log-file PATH`. Unknown commands and invalid FPS exit 2. Runtime or verification failures exit 1.
 
-| Crate | Holds |
-|---|---|
-| `dixi-core` | Pure math, gesture rules, homography, calibration state, scene reducers, store |
-| `dixi-vision` | Camera capture, ONNX Runtime sessions, model decoding, replay |
-| `dixi-app` | Native windows, views, and overlays |
-| `dixi-cli` | The `dixi` binary: commands, logging, doctor |
+## Build and test
+
+```sh
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test -p dixi-app --features lean --test scene_snapshots
+python3 scripts/test_check_rune_pins.py
+```
+
+Headless snapshots use `dixi-ui --snap out.png --window projection --scene draw --size 1280x720`.
+
+## Docs
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Models](docs/MODELS.md)
+- [Scenes](docs/SCENES.md)
+- [Roadmap](ROADMAP.md)
+
+The legacy TypeScript, Node, and Python stack lives on the `legacy` branch.
 
 ## License
 

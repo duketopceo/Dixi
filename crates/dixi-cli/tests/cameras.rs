@@ -87,7 +87,7 @@ fn unknown_cameras_flag_exits_with_usage_code() {
     assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8(output.stderr).expect("utf8 stderr");
     assert!(
-        stderr.contains("unknown argument `--bogus`"),
+        stderr.contains("unexpected argument '--bogus'"),
         "stderr: {stderr}"
     );
 }

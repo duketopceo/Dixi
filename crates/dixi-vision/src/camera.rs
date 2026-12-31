@@ -236,16 +236,15 @@ impl CaptureService {
     ) -> Result<Self, CameraError> {
         let claim = claim_device(id)?;
         let source = backend.open(id, &config)?;
-        Ok(Self::spawn(source, id.to_owned(), config, Some(claim)))
+        Self::spawn(source, id.to_owned(), config, Some(claim))
     }
 
     /// Starts capturing from an already-open source without a device claim.
-    #[must_use]
     pub fn start_with_source(
         source: Box<dyn CameraSource>,
         device: impl Into<String>,
         config: CaptureConfig,
-    ) -> Self {
+    ) -> Result<Self, CameraError> {
         Self::spawn(source, device.into(), config, None)
     }
 
@@ -254,7 +253,7 @@ impl CaptureService {
         device: String,
         config: CaptureConfig,
         claim: Option<DeviceClaim>,
-    ) -> Self {
+    ) -> Result<Self, CameraError> {
         let slot = Arc::new(LatestSlot::new());
         let (sender, receiver) = mpsc::channel();
         let events = EventStream {
@@ -275,15 +274,17 @@ impl CaptureService {
         let thread = thread::Builder::new()
             .name("dixi-capture".into())
             .spawn(move || worker.run())
-            .expect("spawn capture thread");
-        Self {
+            .map_err(|err| CameraError::ThreadSpawn {
+                reason: err.to_string(),
+            })?;
+        Ok(Self {
             device,
             slot,
             events,
             state,
             stop,
             thread: Some(thread),
-        }
+        })
     }
 
     /// Device identifier.
