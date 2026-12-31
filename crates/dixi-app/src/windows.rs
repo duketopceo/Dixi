@@ -448,6 +448,33 @@ mod tests {
         state
     }
 
+    fn render_control_with_timeout(state: WindowState, name: &str) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            let rendered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _ = views::control::render(&state);
+            }));
+            let _ = tx.send(rendered.is_ok());
+        });
+        let rendered = rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap_or_else(|_| panic!("control render timed out in {name} state"));
+        handle.join().expect("control render thread panicked");
+        assert!(rendered, "control render panicked in {name} state");
+    }
+
+    #[test]
+    fn control_render_handles_open_launcher() {
+        let state = demo("launcher");
+        render_control_with_timeout(state, "launcher");
+    }
+
+    #[test]
+    fn control_render_handles_active_calibration() {
+        let state = demo("calibration_2");
+        render_control_with_timeout(state, "calibration");
+    }
+
     #[test]
     fn launcher_scene_opens_launcher_with_tracking() {
         let state = demo("launcher");

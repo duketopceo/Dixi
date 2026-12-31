@@ -49,13 +49,7 @@ pub fn projection_overlay(running: bool, active: SceneId) -> rune::El {
 }
 
 /// Launcher chrome shown in the control sidebar.
-pub fn view(state: &WindowState) -> rune::El {
-    let Some(engine) = state.lock_engine() else {
-        return col();
-    };
-    let running = engine.state.status.is_running();
-    let scene = engine.state.scene;
-    drop(engine);
+pub fn view(running: bool, scene: SceneId) -> rune::El {
     col()
         .gap(8.0)
         .child(text("Choose a scene").font(body()).color(TEXT))

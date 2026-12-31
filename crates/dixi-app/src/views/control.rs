@@ -7,6 +7,11 @@ use crate::windows::{ControlAction, WindowState};
 
 /// Renders the fixed-width control sidebar.
 pub fn view(state: &WindowState, _cx: &mut Cx<WindowState>) -> El {
+    render(state)
+}
+
+/// Builds the control sidebar from one engine snapshot.
+pub fn render(state: &WindowState) -> El {
     let Some(engine) = state.lock_engine() else {
         return col()
             .fill(BG)
@@ -131,7 +136,7 @@ pub fn view(state: &WindowState, _cx: &mut Cx<WindowState>) -> El {
             )),
     );
     if state_ref.launcher_open {
-        root = root.child(crate::views::launcher::view(state));
+        root = root.child(crate::views::launcher::view(running, state_ref.scene));
     }
     root = root.child(section("CALIBRATION"));
     if engine.calibration.is_calibrating() {
@@ -198,7 +203,8 @@ pub fn view(state: &WindowState, _cx: &mut Cx<WindowState>) -> El {
             )),
     );
     if state_ref.calibrating {
-        root = root.child(crate::views::wizard::control_panel(state));
+        let panel = crate::views::wizard::PanelState::from_calibration(&engine.calibration);
+        root = root.child(crate::views::wizard::control_panel(panel));
     }
     root.child(
         col()

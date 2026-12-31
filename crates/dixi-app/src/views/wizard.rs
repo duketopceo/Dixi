@@ -2,20 +2,43 @@
 
 use rune::{col, text};
 
+use crate::calibration_ui::CalibrationUi;
 use crate::views::{CYAN, MUTED, PINK, TEXT, body, mono};
 use crate::windows::{ControlAction, WindowState};
 
+/// Calibration values copied out of the engine before rendering.
+#[derive(Clone, Copy)]
+pub struct PanelState {
+    calibrating: bool,
+    completed: usize,
+    progress: f64,
+    dwell: f64,
+    next: usize,
+}
+
+impl PanelState {
+    /// Captures the calibration display values from a calibration machine.
+    #[must_use]
+    pub fn from_calibration(calibration: &CalibrationUi) -> Self {
+        Self {
+            calibrating: calibration.is_calibrating(),
+            completed: calibration.completed_corners(),
+            progress: calibration.progress(),
+            dwell: calibration.dwell_progress(),
+            next: calibration.target_index(),
+        }
+    }
+}
+
 /// Renders the calibration instruction panel for the control sidebar.
-pub fn control_panel(state: &WindowState) -> rune::El {
-    let Some(engine) = state.lock_engine() else {
-        return col();
-    };
-    let calibrating = engine.calibration.is_calibrating();
-    let completed = engine.calibration.completed_corners();
-    let progress = engine.calibration.progress();
-    let dwell = engine.calibration.dwell_progress();
-    let next = engine.calibration.target_index();
-    drop(engine);
+pub fn control_panel(state: PanelState) -> rune::El {
+    let PanelState {
+        calibrating,
+        completed,
+        progress,
+        dwell,
+        next,
+    } = state;
     let instruction = match next {
         0 => "Point your right hand at the top-left target.",
         1 => "Move to the top-right target.",
