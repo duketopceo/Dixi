@@ -11,6 +11,7 @@ import { GroupVisualization } from './Scene/GroupVisualization';
 import { useTrackingStore } from '../store/trackingStore';
 import { useAIStore } from '../store/aiStore';
 import { useSceneStore } from '../store/sceneStore';
+import { useInteractionStore, type HandSide } from '../store/interactionStore';
 import { createObject, gestureTo3DPosition, getRandomColor } from './Scene/ObjectLibrary';
 import { raycastFromGesture, getObjectIdFromThreeObject } from '../utils/raycasting';
 import { validateGesture, validateObjectExists, sanitizeTransform, MAX_OBJECTS } from '../utils/validation';
@@ -35,6 +36,28 @@ const ProjectionScene: React.FC = () => {
   const duplicateObject = useSceneStore((state) => state.duplicateObject);
   const groups = useSceneStore((state) => state.groups);
   const { clearResponse, sendQuery } = useAIStore();
+
+  // A pinch over a selected object drags it, so that hand is busy for ask.
+  // Published from an effect, not useFrame: this canvas renders on demand.
+  const gestureSide: HandSide = currentTracking?.hands?.right?.detected ? 'right' : 'left';
+  const draggingSide =
+    currentGesture?.type === 'pinch' &&
+    validateGesture(currentGesture) &&
+    objects.some((obj) => obj.id === selectedObjectId)
+      ? gestureSide
+      : null;
+
+  useEffect(() => {
+    const { setPinchOccupied } = useInteractionStore.getState();
+    setPinchOccupied('scene3d', 'left', draggingSide === 'left');
+    setPinchOccupied('scene3d', 'right', draggingSide === 'right');
+  }, [draggingSide]);
+
+  useEffect(() => {
+    return () => {
+      useInteractionStore.getState().releasePinchOccupancy('scene3d');
+    };
+  }, []);
 
   // Gesture state tracking
   const lastGestureTypeRef = useRef<string | null>(null);

@@ -164,13 +164,13 @@ export const GestureShapes: React.FC = () => {
     if (grabbed.current.size === 1 && cursors.filter((c) => c.pinching).length === 2) {
       occupiedSides.add('left').add('right');
     }
-    useInteractionStore.getState().setPinchOccupied('left', occupiedSides.has('left'));
-    useInteractionStore.getState().setPinchOccupied('right', occupiedSides.has('right'));
+    useInteractionStore.getState().setPinchOccupied('shapes', 'left', occupiedSides.has('left'));
+    useInteractionStore.getState().setPinchOccupied('shapes', 'right', occupiedSides.has('right'));
   }, [tracking, cursors]);
 
   useEffect(() => {
     return () => {
-      useInteractionStore.getState().resetPinchOccupancy();
+      useInteractionStore.getState().releasePinchOccupancy('shapes');
     };
   }, []);
 

@@ -28,19 +28,19 @@ describe('interaction occupancy state', () => {
   });
 
   it('tracks occupancy per hand independently', () => {
-    useInteractionStore.getState().setPinchOccupied('left', true);
+    useInteractionStore.getState().setPinchOccupied('shapes', 'left', true);
     expect(useInteractionStore.getState().pinchOccupied).toEqual({ left: true, right: false });
 
-    useInteractionStore.getState().setPinchOccupied('left', false);
+    useInteractionStore.getState().setPinchOccupied('shapes', 'left', false);
     expect(useInteractionStore.getState().pinchOccupied).toEqual({ left: false, right: false });
 
-    useInteractionStore.getState().setPinchOccupied('right', true);
+    useInteractionStore.getState().setPinchOccupied('shapes', 'right', true);
     expect(useInteractionStore.getState().pinchOccupied).toEqual({ left: false, right: true });
   });
 
   it('resets both hands', () => {
-    useInteractionStore.getState().setPinchOccupied('left', true);
-    useInteractionStore.getState().setPinchOccupied('right', true);
+    useInteractionStore.getState().setPinchOccupied('shapes', 'left', true);
+    useInteractionStore.getState().setPinchOccupied('shapes', 'right', true);
 
     useInteractionStore.getState().resetPinchOccupancy();
     expect(useInteractionStore.getState().pinchOccupied).toEqual({ left: false, right: false });
@@ -50,15 +50,31 @@ describe('interaction occupancy state', () => {
     const listener = vi.fn();
     const unsubscribe = useInteractionStore.subscribe(listener);
 
-    useInteractionStore.getState().setPinchOccupied('left', false);
+    useInteractionStore.getState().setPinchOccupied('shapes', 'left', false);
     expect(listener).not.toHaveBeenCalled();
 
-    useInteractionStore.getState().setPinchOccupied('left', true);
+    useInteractionStore.getState().setPinchOccupied('shapes', 'left', true);
     expect(listener).toHaveBeenCalledTimes(1);
 
-    useInteractionStore.getState().setPinchOccupied('left', true);
+    useInteractionStore.getState().setPinchOccupied('shapes', 'left', true);
     expect(listener).toHaveBeenCalledTimes(1);
 
     unsubscribe();
+  });
+
+  it('keeps a hand occupied until every scene that claims it has let go', () => {
+    const { setPinchOccupied, releasePinchOccupancy } = useInteractionStore.getState();
+    setPinchOccupied('shapes', 'right', true);
+    setPinchOccupied('scene3d', 'right', true);
+
+    setPinchOccupied('shapes', 'right', false);
+    expect(useInteractionStore.getState().pinchOccupied.right).toBe(true);
+
+    setPinchOccupied('shapes', 'left', true);
+    releasePinchOccupancy('shapes');
+    expect(useInteractionStore.getState().pinchOccupied).toEqual({ left: false, right: true });
+
+    releasePinchOccupancy('scene3d');
+    expect(useInteractionStore.getState().pinchOccupied).toEqual({ left: false, right: false });
   });
 });

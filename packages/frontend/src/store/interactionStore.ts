@@ -2,22 +2,55 @@ import { create } from 'zustand';
 
 export type HandSide = 'left' | 'right';
 
+/** A scene that can use a pinch. Scenes can be mounted at the same time. */
+export type PinchOwner = 'shapes' | 'draw' | 'scene3d';
+
+type Occupancy = Record<HandSide, boolean>;
+type Claims = Partial<Record<PinchOwner, Occupancy>>;
+
 interface InteractionStore {
-  pinchOccupied: Record<HandSide, boolean>;
-  setPinchOccupied: (side: HandSide, occupied: boolean) => void;
+  claims: Claims;
+  /** A hand is occupied while any scene claims it. */
+  pinchOccupied: Occupancy;
+  setPinchOccupied: (owner: PinchOwner, side: HandSide, occupied: boolean) => void;
+  /** Drop one scene's claims, leaving the others in place. */
+  releasePinchOccupancy: (owner: PinchOwner) => void;
+  /** Drop every claim. */
   resetPinchOccupancy: () => void;
 }
 
-const EMPTY_OCCUPANCY: Record<HandSide, boolean> = { left: false, right: false };
+const EMPTY_OCCUPANCY: Occupancy = { left: false, right: false };
+
+function withClaims(claims: Claims) {
+  const all = Object.values(claims);
+  return {
+    claims,
+    pinchOccupied: {
+      left: all.some((claim) => claim.left),
+      right: all.some((claim) => claim.right),
+    },
+  };
+}
 
 export const useInteractionStore = create<InteractionStore>((set) => ({
+  claims: {},
   pinchOccupied: { ...EMPTY_OCCUPANCY },
-  setPinchOccupied: (side, occupied) =>
+  setPinchOccupied: (owner, side, occupied) =>
     set((state) => {
-      if (state.pinchOccupied[side] === occupied) {
+      const claim = state.claims[owner] ?? EMPTY_OCCUPANCY;
+      if (claim[side] === occupied) {
         return state;
       }
-      return { pinchOccupied: { ...state.pinchOccupied, [side]: occupied } };
+      return withClaims({ ...state.claims, [owner]: { ...claim, [side]: occupied } });
     }),
-  resetPinchOccupancy: () => set({ pinchOccupied: { ...EMPTY_OCCUPANCY } }),
+  releasePinchOccupancy: (owner) =>
+    set((state) => {
+      if (!state.claims[owner]) {
+        return state;
+      }
+      const rest = { ...state.claims };
+      delete rest[owner];
+      return withClaims(rest);
+    }),
+  resetPinchOccupancy: () => set(withClaims({})),
 }));

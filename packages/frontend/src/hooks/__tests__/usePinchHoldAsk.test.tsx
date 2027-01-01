@@ -101,14 +101,14 @@ describe('usePinchHoldAsk', () => {
   it('does not open when the pinch starts on an occupied hand', () => {
     renderHook(() => usePinchHoldAsk());
 
-    useInteractionStore.getState().setPinchOccupied('right', true);
+    useInteractionStore.getState().setPinchOccupied('shapes', 'right', true);
     setTracking(hand('pinch'));
     advance(ASK_HOLD_MS * 2);
     expect(openAskSpy).not.toHaveBeenCalled();
 
     // Release, clear occupancy, and pinch empty space: now it fires.
     setTracking(hand('none'));
-    useInteractionStore.getState().setPinchOccupied('right', false);
+    useInteractionStore.getState().setPinchOccupied('shapes', 'right', false);
     setTracking(hand('pinch'));
     advance(ASK_HOLD_MS);
     expect(openAskSpy).toHaveBeenCalledTimes(1);
@@ -119,9 +119,9 @@ describe('usePinchHoldAsk', () => {
 
     setTracking(hand('pinch'));
     advance(300);
-    useInteractionStore.getState().setPinchOccupied('right', true);
+    useInteractionStore.getState().setPinchOccupied('shapes', 'right', true);
     advance(100);
-    useInteractionStore.getState().setPinchOccupied('right', false);
+    useInteractionStore.getState().setPinchOccupied('shapes', 'right', false);
     advance(ASK_HOLD_MS);
     expect(openAskSpy).not.toHaveBeenCalled();
 

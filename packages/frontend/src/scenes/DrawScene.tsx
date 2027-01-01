@@ -34,7 +34,7 @@ export const DrawScene: React.FC = () => {
       const isDrawingPinch = Boolean(
         hand?.detected && hand.position && hand.gesture === 'pinch'
       );
-      useInteractionStore.getState().setPinchOccupied(side, isDrawingPinch);
+      useInteractionStore.getState().setPinchOccupied('draw', side, isDrawingPinch);
       if (!hand?.detected || !hand.position) {
         active.current.delete(side);
         continue;
@@ -68,7 +68,7 @@ export const DrawScene: React.FC = () => {
 
   useEffect(() => {
     return () => {
-      useInteractionStore.getState().resetPinchOccupancy();
+      useInteractionStore.getState().releasePinchOccupancy('draw');
     };
   }, []);
 
