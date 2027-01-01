@@ -500,7 +500,7 @@ export class AIService {
       // Check cache first - include provider in cache key to differentiate Gemini vs Ollama
       const activeModel = this.aiProvider === 'gemini' ? this.cloudModel : this.modelName;
       const cacheKey = generateQueryCacheKey(query, activeModel, this.aiProvider);
-      const cached = aiResponseCache.get(cacheKey);
+      const cached = cacheKey ? aiResponseCache.get(cacheKey) : null;
       
       if (cached) {
         logger.debug('AI response cache hit', { cacheKey, provider: this.aiProvider });
@@ -558,7 +558,7 @@ export class AIService {
       const responseText = response.data.response || '';
 
       // Cache the response
-      if (responseText) {
+      if (cacheKey && responseText) {
         aiResponseCache.set(cacheKey, responseText);
         logger.debug('AI response cached', { cacheKey });
       }

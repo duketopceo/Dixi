@@ -1,6 +1,7 @@
 import { body, param, query, validationResult } from 'express-validator';
 import { Request, Response, NextFunction } from 'express';
 import logger from '../utils/logger';
+import { MAX_QUERY_LENGTH } from '../services/cache';
 
 // Middleware to check validation results
 export const validate = (req: Request, res: Response, next: NextFunction) => {
@@ -37,8 +38,8 @@ export const validateAIInfer = [
   body('query')
     .isString()
     .trim()
-    .isLength({ min: 1, max: 5000 })
-    .withMessage('Query must be between 1 and 5000 characters'),
+    .isLength({ min: 1, max: MAX_QUERY_LENGTH })
+    .withMessage(`Query must be between 1 and ${MAX_QUERY_LENGTH} characters`),
   body('context')
     .optional()
     .isObject()

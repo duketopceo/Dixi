@@ -185,15 +185,22 @@ export class LRUCache<T> {
   }
 }
 
+/** Longest query the request validation accepts. */
+export const MAX_QUERY_LENGTH = 5000;
+
 /**
  * Generate cache key from query string
  * Includes provider and model to differentiate between Gemini and Ollama responses
+ * Returns null, meaning "do not cache", for anything but a string within the
+ * query limit. Long text is never cut, as two questions would then share a key.
  */
 export function generateQueryCacheKey(
   query: string, 
   model?: string, 
   provider?: string
-): string {
+): string | null {
+  // The validator counts a surrogate pair as one character; .length counts two.
+  if (typeof query !== 'string' || query.length > 2 * MAX_QUERY_LENGTH) return null;
   const normalized = query.trim().toLowerCase();
   const providerPart = provider ? `:${provider}` : '';
   const modelPart = model ? `:${model}` : '';
