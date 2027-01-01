@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { apiService } from '../services/api';
 import { useTrackingStore } from './trackingStore';
+import { useAppStore } from '../app/appStore';
 
 type AIAnalysisType = 'gesture' | 'continuous' | 'query' | 'vision' | 'error';
 
@@ -23,6 +24,9 @@ interface AIResponse {
   timestamp: number;
   streaming?: boolean;
   analysisType?: AIAnalysisType;
+  requestId?: string;
+  /** Set on the answer to a question this user asked. */
+  fromUser?: boolean;
 }
 
 interface ChatMessage {
@@ -47,20 +51,39 @@ function getSceneErrorMessage(error: unknown): string {
   return `Scene analysis failed: ${firstLine}`;
 }
 
-// Request ordering: only the latest request may write its answer or error.
-let latestRequestId = 0;
-// The backend also broadcasts each answer over the WebSocket, without a request
-// id. The HTTP result is the one that is ordered, so that echo is dropped.
-let pendingEchoes: string[] = [];
+// Who may write latestResponse, responseHistory and isProcessing:
+// - a user question: only the latest one, through its HTTP result;
+// - everything else (auto-analysis, gesture queries, other clients' broadcasts)
+//   is background: it never touches isProcessing, and never replaces a pending
+//   question or the answer to one while the ask bar is showing it.
+let latestUserRequest = 0;
+let backgroundStarted = 0;
+let backgroundWritten = 0;
+// Ids of this client's requests, to recognise their WebSocket broadcasts.
+let ownRequestIds: string[] = [];
 
-/**
- * Registers a request and returns a check for whether it is still the latest.
- * A background request does not supersede one the user is waiting for.
- */
-function trackRequest(echoQuery: string, background = false): () => boolean {
-  pendingEchoes = [...pendingEchoes.slice(-19), echoQuery.trim()];
-  const id = background ? latestRequestId : ++latestRequestId;
-  return () => id === latestRequestId;
+function backgroundMayWrite(state: { isProcessing: boolean; latestResponse: AIResponse | null }) {
+  if (state.isProcessing) return false;
+  return !(state.latestResponse?.fromUser && useAppStore.getState().askOpen);
+}
+
+/** Registers a request. Call mayWrite once, when its result or error arrives. */
+function startRequest(background = false) {
+  // Not crypto.randomUUID: it is missing when served over plain HTTP on a LAN.
+  const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  ownRequestIds = [...ownRequestIds.slice(-49), requestId];
+
+  const userAtStart = background ? latestUserRequest : ++latestUserRequest;
+  const order = background ? ++backgroundStarted : 0;
+  const mayWrite = () => {
+    if (userAtStart !== latestUserRequest) return false;
+    if (!background) return true;
+    if (order < backgroundWritten || !backgroundMayWrite(useAIStore.getState())) return false;
+    backgroundWritten = order;
+    return true;
+  };
+
+  return { requestId, mayWrite };
 }
 
 interface AIStore {
@@ -76,9 +99,9 @@ interface AIStore {
   updateStreamingResponse: (text: string, metadata?: any) => void;
   setProcessing: (isProcessing: boolean) => void;
   clearResponses: () => void;
-  sendQuery: (query: string, context?: any) => Promise<void>;
+  sendQuery: (query: string, context?: any, options?: { background?: boolean }) => Promise<void>;
   sendQueryWithTracking: (query: string, includeFace?: boolean) => Promise<void>;
-  /** Resolves false when a newer request replaced this one. */
+  /** Resolves false when the result was not applied. */
   analyzeTracking: (prompt?: string, options?: { background?: boolean }) => Promise<boolean>;
   /** Resolves null when a newer request replaced this one. */
   askScene: (prompt: string, image?: string) => Promise<boolean | null>;
@@ -100,13 +123,9 @@ export const useAIStore = create<AIStore>((set, get) => ({
   autoAnalysisInterval: 10000, // 10 seconds default
   
   setLatestResponse: (response) => {
-    if (response.streaming !== true) {
-      const echo = pendingEchoes.indexOf(response.query?.trim());
-      if (echo !== -1) {
-        pendingEchoes.splice(echo, 1);
-        return;
-      }
-    }
+    // Our own broadcast repeats the HTTP result, which is the one applied.
+    if (response.requestId && ownRequestIds.includes(response.requestId)) return;
+    if (!backgroundMayWrite(get())) return;
 
     const metadataAnalysisType = response.metadata?.analysisType;
     const analysisType =
@@ -143,7 +162,6 @@ export const useAIStore = create<AIStore>((set, get) => ({
               metadata: finalResponse.metadata
             }]
           : state.chatHistory,
-        isProcessing: false,
         isStreaming: isStreaming,
         streamingText: isStreaming ? state.streamingText : ''
       };
@@ -151,6 +169,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
   },
   
   updateStreamingResponse: (text: string, metadata?: any) => {
+    if (!backgroundMayWrite(get())) return;
     set((state) => {
       const newText = state.streamingText + text;
       return {
@@ -175,9 +194,10 @@ export const useAIStore = create<AIStore>((set, get) => ({
   clearResponse: () =>
     set({ latestResponse: null, streamingText: '', isStreaming: false }),
   
-  sendQuery: async (query: string, context?: any) => {
-    const isLatest = trackRequest(query);
-    set({ isProcessing: true });
+  sendQuery: async (query: string, context?: any, options?: { background?: boolean }) => {
+    const background = options?.background === true;
+    const { requestId, mayWrite } = startRequest(background);
+    if (!background) set({ isProcessing: true });
     try {
       // Get current tracking data for context if not provided
       const currentTracking = useTrackingStore.getState().currentTracking;
@@ -188,7 +208,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
         eyes: currentTracking.eyes
       } : undefined);
       
-      const response = await apiService.sendAIQuery(query, trackingContext);
+      const response = await apiService.sendAIQuery(query, trackingContext, requestId);
       
       // Response comes back as { text, metadata }
       const aiResponse: AIResponse = {
@@ -196,7 +216,8 @@ export const useAIStore = create<AIStore>((set, get) => ({
         response: response.text || response.response || '',
         metadata: response.metadata,
         timestamp: Date.now(),
-        analysisType: 'query'
+        analysisType: 'query',
+        fromUser: !background
       };
       
       set((state) => {
@@ -211,24 +232,25 @@ export const useAIStore = create<AIStore>((set, get) => ({
         
         const chatHistory = [...state.chatHistory.slice(-49), chatMessage];
         // A superseded question still belongs in the history.
-        if (!isLatest()) return { chatHistory };
+        if (!mayWrite()) return { chatHistory };
 
         return {
           latestResponse: aiResponse,
           responseHistory: [...state.responseHistory.slice(-9), aiResponse],
           chatHistory,
-          isProcessing: false
+          ...(background ? {} : { isProcessing: false })
         };
       });
     } catch (error) {
-      if (!isLatest()) return;
+      if (background) throw error;
+      if (!mayWrite()) return;
       set({ isProcessing: false });
       throw error;
     }
   },
 
   sendQueryWithTracking: async (query: string, includeFace: boolean = true) => {
-    const isLatest = trackRequest(query);
+    const { requestId, mayWrite } = startRequest();
     set({ isProcessing: true });
     try {
       // Build context from unified tracking data
@@ -281,14 +303,15 @@ export const useAIStore = create<AIStore>((set, get) => ({
         }
       }
       
-      const response = await apiService.sendAIQuery(query, context);
+      const response = await apiService.sendAIQuery(query, context, requestId);
       
       const aiResponse: AIResponse = {
         query,
         response: response.text || response.response || '',
         metadata: { ...response.metadata, context },
         timestamp: Date.now(),
-        analysisType: 'query'
+        analysisType: 'query',
+        fromUser: true
       };
       
       set((state) => {
@@ -302,7 +325,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
         
         const chatHistory = [...state.chatHistory.slice(-49), chatMessage];
         // A superseded question still belongs in the history.
-        if (!isLatest()) return { chatHistory };
+        if (!mayWrite()) return { chatHistory };
 
         return {
           latestResponse: aiResponse,
@@ -312,18 +335,19 @@ export const useAIStore = create<AIStore>((set, get) => ({
         };
       });
     } catch (error) {
-      if (!isLatest()) return;
+      if (!mayWrite()) return;
       set({ isProcessing: false });
       throw error;
     }
   },
 
   analyzeTracking: async (prompt?: string, options?: { background?: boolean }) => {
-    const isLatest = trackRequest(prompt || 'Combined tracking analysis', options?.background);
-    set({ isProcessing: true });
+    const background = options?.background === true;
+    const { requestId, mayWrite } = startRequest(background);
+    if (!background) set({ isProcessing: true });
     try {
-      const response = await apiService.analyzeTracking(prompt);
-      if (!isLatest()) return false;
+      const response = await apiService.analyzeTracking(prompt, requestId);
+      if (!mayWrite()) return false;
       
       const aiResponse: AIResponse = {
         query: prompt || 'Analyze current scene',
@@ -334,17 +358,19 @@ export const useAIStore = create<AIStore>((set, get) => ({
           analysisType: 'combined_vision_tracking'
         },
         timestamp: Date.now(),
-        analysisType: 'continuous'
+        analysisType: 'continuous',
+        fromUser: !background
       };
       
       set((state) => ({
         latestResponse: aiResponse,
         responseHistory: [...state.responseHistory.slice(-9), aiResponse],
-        isProcessing: false
+        ...(background ? {} : { isProcessing: false })
       }));
       return true;
     } catch (error) {
-      if (!isLatest()) return false;
+      if (background) throw error;
+      if (!mayWrite()) return false;
       set({ isProcessing: false });
       throw error;
     }
@@ -363,11 +389,11 @@ export const useAIStore = create<AIStore>((set, get) => ({
       return false;
     }
 
-    const isLatest = trackRequest(trimmedPrompt);
+    const { requestId, mayWrite } = startRequest();
     set({ isProcessing: true, isStreaming: false, streamingText: '' });
     try {
-      const response = await apiService.analyzeVision(trimmedPrompt, image);
-      if (!isLatest()) return null;
+      const response = await apiService.analyzeVision(trimmedPrompt, image, requestId);
+      if (!mayWrite()) return null;
       const text = response?.text || response?.response || '';
       if (!text) {
         throw new Error('The vision model returned an empty response.');
@@ -377,7 +403,8 @@ export const useAIStore = create<AIStore>((set, get) => ({
         response: text,
         metadata: { ...(response?.metadata ?? {}), analysisType: 'vision' },
         timestamp: Date.now(),
-        analysisType: 'vision'
+        analysisType: 'vision',
+        fromUser: true
       };
       set((state) => ({
         latestResponse: aiResponse,
@@ -388,13 +415,14 @@ export const useAIStore = create<AIStore>((set, get) => ({
       }));
       return true;
     } catch (error) {
-      if (!isLatest()) return null;
+      if (!mayWrite()) return null;
       const errorResponse: AIResponse = {
         query: trimmedPrompt,
         response: getSceneErrorMessage(error),
         metadata: { analysisType: 'vision' },
         timestamp: Date.now(),
-        analysisType: 'error'
+        analysisType: 'error',
+        fromUser: true
       };
       set((state) => ({
         latestResponse: errorResponse,

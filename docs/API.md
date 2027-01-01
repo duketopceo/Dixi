@@ -665,7 +665,8 @@ EOF
 {
   "image": "string (optional, complete base64 data URL including the prefix: jpeg, png, or webp, max 4000000 characters)",
   "prompt": "string (optional, trimmed, 1-1000 characters)",
-  "includeContext": "boolean (optional, default true; legacy capture path only)"
+  "includeContext": "boolean (optional, default true; legacy capture path only)",
+  "requestId": "string (optional, 1-64 letters, digits, - or _; repeated in the ai_response WebSocket message. Also accepted by /api/ai/infer and /api/tracking/analyze)"
 }
 ```
 

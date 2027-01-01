@@ -44,7 +44,7 @@ router.post('/initialize', validateAIInit, async (req: Request, res: Response) =
 // Generate AI inference (with rate limiting)
 router.post('/infer', aiLimiter, validateAIInfer, async (req: Request, res: Response) => {
   try {
-    const { query, context } = req.body;
+    const { query, context, requestId } = req.body;
     
     logger.info('AI inference requested', { queryLength: query.length, hasContext: !!context });
     const startTime = Date.now();
@@ -58,6 +58,7 @@ router.post('/infer', aiLimiter, validateAIInfer, async (req: Request, res: Resp
     const wsService = getWSService();
     if (wsService) {
       wsService.broadcastAIResponse({
+        requestId,
         query,
         response: response.text,
         metadata: response.metadata,
@@ -125,7 +126,7 @@ router.post('/stream', aiLimiter, validateAIInfer, async (req: Request, res: Res
 // Analyze a supplied camera frame, or capture the current frame when none is supplied
 router.post('/vision/analyze', visionLimiter, validateVisionAnalyze, async (req: Request, res: Response) => {
   try {
-    const { prompt, includeContext, image } = req.body;
+    const { prompt, includeContext, image, requestId } = req.body;
     const hasSuppliedImage = typeof image === 'string' && image.length > 0;
     
     logger.info('Vision analysis requested', { includeContext: includeContext !== false, hasSuppliedImage });
@@ -173,6 +174,7 @@ router.post('/vision/analyze', visionLimiter, validateVisionAnalyze, async (req:
     const wsService = getWSService();
     if (wsService) {
       wsService.broadcastAIResponse({
+        requestId,
         query: prompt || 'Vision analysis',
         response: response.text,
         metadata: { ...response.metadata, analysisType: 'vision', context },

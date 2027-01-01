@@ -349,7 +349,7 @@ const ProjectionScene: React.FC = () => {
                     y: currentGesture.position.y,
                   },
                 },
-              }).catch((error) => {
+              }, { background: true }).catch((error) => {
                 logger.error('Failed to send point gesture query:', error);
               });
             }

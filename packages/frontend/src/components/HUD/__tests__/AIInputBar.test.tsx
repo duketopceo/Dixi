@@ -168,7 +168,7 @@ describe('AIInputBar', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
 
     await waitFor(() => {
-      expect(mocks.sendAIQuery).toHaveBeenCalledWith('Hello there', {});
+      expect(mocks.sendAIQuery).toHaveBeenCalledWith('Hello there', {}, expect.any(String));
     });
     expect(mocks.analyzeVision).not.toHaveBeenCalled();
     await waitFor(() => {
@@ -229,7 +229,7 @@ describe('AIInputBar', () => {
 
     await waitFor(() => {
       expect(mocks.captureFrameDataUrl).toHaveBeenCalledWith(mocks.videoElement);
-      expect(mocks.analyzeVision).toHaveBeenCalledWith('what is on the wall?', FRAME);
+      expect(mocks.analyzeVision).toHaveBeenCalledWith('what is on the wall?', FRAME, expect.any(String));
     });
     expect(recognition.stopCalls).toBe(1);
     await waitFor(() => {
@@ -251,7 +251,7 @@ describe('AIInputBar', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
 
     await waitFor(() => {
-      expect(mocks.analyzeVision).toHaveBeenCalledWith('What is that object?', FRAME);
+      expect(mocks.analyzeVision).toHaveBeenCalledWith('What is that object?', FRAME, expect.any(String));
     });
     await waitFor(() => {
       expect(screen.getByText('A red cube on the wall.')).toBeInTheDocument();
@@ -279,7 +279,7 @@ describe('AIInputBar', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
 
     await waitFor(() => {
-      expect(mocks.analyzeVision).toHaveBeenCalledWith('Read this label', FRAME);
+      expect(mocks.analyzeVision).toHaveBeenCalledWith('Read this label', FRAME, expect.any(String));
     });
   });
 
@@ -314,7 +314,7 @@ describe('AIInputBar', () => {
 
     await waitFor(() => {
       expect(mocks.captureFrameDataUrl).toHaveBeenCalledWith(mocks.videoElement);
-      expect(mocks.analyzeVision).toHaveBeenCalledWith('What is on the table?', FRAME);
+      expect(mocks.analyzeVision).toHaveBeenCalledWith('What is on the table?', FRAME, expect.any(String));
     });
     await waitFor(() => {
       expect(screen.getByText('A red cube on the wall.')).toBeInTheDocument();
@@ -382,7 +382,7 @@ describe('AIInputBar', () => {
 
     await waitFor(() => {
       expect(mocks.captureFrameDataUrl).toHaveBeenCalledWith(mocks.videoElement);
-      expect(mocks.analyzeVision).toHaveBeenCalledWith('Describe what you see.', FRAME);
+      expect(mocks.analyzeVision).toHaveBeenCalledWith('Describe what you see.', FRAME, expect.any(String));
     });
     await waitFor(() => {
       expect(screen.getByText('A red cube on the wall.')).toBeInTheDocument();
@@ -402,7 +402,7 @@ describe('AIInputBar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Analyze what the camera sees' }));
 
     await waitFor(() => {
-      expect(mocks.analyzeVision).toHaveBeenCalledWith('Describe what you see.', undefined);
+      expect(mocks.analyzeVision).toHaveBeenCalledWith('Describe what you see.', undefined, expect.any(String));
     });
     expect(mocks.captureFrameDataUrl).not.toHaveBeenCalled();
     await waitFor(() => {
@@ -467,7 +467,7 @@ describe('AIInputBar', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
 
     await waitFor(() => {
-      expect(mocks.analyzeVision).toHaveBeenCalledWith(allowedQuestion, FRAME);
+      expect(mocks.analyzeVision).toHaveBeenCalledWith(allowedQuestion, FRAME, expect.any(String));
     });
     expect(mocks.captureFrameDataUrl).toHaveBeenCalledTimes(1);
   });
@@ -484,7 +484,7 @@ describe('AIInputBar', () => {
 
     expect(recognition.stopCalls).toBe(1);
     await waitFor(() => {
-      expect(mocks.analyzeVision).toHaveBeenCalledWith('What is this?', FRAME);
+      expect(mocks.analyzeVision).toHaveBeenCalledWith('What is this?', FRAME, expect.any(String));
     });
   });
 
@@ -522,7 +522,7 @@ describe('AIInputBar', () => {
     fireEvent.change(input, { target: { value: 'Old scene question' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => {
-      expect(mocks.analyzeVision).toHaveBeenCalledWith('Old scene question', FRAME);
+      expect(mocks.analyzeVision).toHaveBeenCalledWith('Old scene question', FRAME, expect.any(String));
     });
 
     fireEvent.keyDown(window, { code: 'Escape' });
@@ -559,7 +559,7 @@ describe('AIInputBar', () => {
     fireEvent.change(input, { target: { value: 'Old text question' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => {
-      expect(mocks.sendAIQuery).toHaveBeenCalledWith('Old text question', {});
+      expect(mocks.sendAIQuery).toHaveBeenCalledWith('Old text question', {}, expect.any(String));
     });
 
     fireEvent.keyDown(window, { code: 'Escape' });

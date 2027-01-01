@@ -20,6 +20,7 @@ export interface ProjectorGestureData {
 }
 
 export interface AIResponse {
+  requestId?: string;
   query: string;
   response: string;
   metadata?: any;

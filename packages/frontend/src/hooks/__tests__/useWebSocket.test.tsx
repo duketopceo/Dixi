@@ -36,7 +36,12 @@ describe('useWebSocket ai_response', () => {
     FakeWebSocket.last.onmessage?.({
       data: JSON.stringify({
         type: 'ai_response',
-        data: { query: 'Older?', response: 'Old answer.', timestamp: 1 },
+        data: {
+          query: 'Older?',
+          response: 'Old answer.',
+          requestId: analyzeVisionMock.mock.calls[0][2],
+          timestamp: 1,
+        },
       }),
     });
 

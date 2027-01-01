@@ -21,6 +21,17 @@ export const validate = (req: Request, res: Response, next: NextFunction) => {
   next();
 };
 
+// Optional client-made id, echoed on the WebSocket broadcast so the sender can
+// recognise its own answer.
+const validateRequestId = body('requestId')
+  .optional()
+  .isString()
+  .bail()
+  .matches(/^[A-Za-z0-9_-]{1,64}$/)
+  .withMessage('requestId must be 1 to 64 letters, digits, hyphens or underscores');
+
+export const validateTrackingAnalyze = [validateRequestId, validate];
+
 // AI inference validation
 export const validateAIInfer = [
   body('query')
@@ -32,6 +43,7 @@ export const validateAIInfer = [
     .optional()
     .isObject()
     .withMessage('Context must be an object'),
+  validateRequestId,
   validate
 ];
 
@@ -72,6 +84,7 @@ export const validateVisionAnalyze = [
     .optional()
     .isBoolean({ strict: true })
     .withMessage('includeContext must be a boolean'),
+  validateRequestId,
   validate
 ];
 

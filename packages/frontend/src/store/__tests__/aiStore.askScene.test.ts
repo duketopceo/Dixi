@@ -15,12 +15,14 @@ vi.mock('../../services/api', () => ({
 }));
 
 import { useAIStore } from '../aiStore';
+import { useAppStore } from '../../app/appStore';
 
 const FRAME = 'data:image/jpeg;base64,encoded-frame';
 
 describe('AI store askScene', () => {
   beforeEach(() => {
     analyzeVisionMock.mockReset();
+    useAppStore.setState({ askOpen: false });
     useAIStore.setState({
       latestResponse: null,
       responseHistory: [],
@@ -41,7 +43,7 @@ describe('AI store askScene', () => {
     const request = useAIStore.getState().askScene('  What is on the wall?  ', FRAME);
 
     expect(useAIStore.getState().isProcessing).toBe(true);
-    expect(analyzeVisionMock).toHaveBeenCalledWith('What is on the wall?', FRAME);
+    expect(analyzeVisionMock).toHaveBeenCalledWith('What is on the wall?', FRAME, expect.any(String));
 
     resolveRequest({ text: 'A person waving.', metadata: { model: 'llava:7b' } });
 
@@ -126,7 +128,7 @@ describe('AI store askScene', () => {
 
     await useAIStore.getState().askScene('Describe the scene');
 
-    expect(analyzeVisionMock).toHaveBeenCalledWith('Describe the scene', undefined);
+    expect(analyzeVisionMock).toHaveBeenCalledWith('Describe the scene', undefined, expect.any(String));
   });
 
   function deferred(mock: typeof analyzeVisionMock) {
@@ -158,13 +160,88 @@ describe('AI store askScene', () => {
     }
   );
 
+  it('drops its own late broadcast after another client asked the same thing', async () => {
+    analyzeVisionMock.mockResolvedValueOnce({ text: 'Old answer.' });
+    await useAIStore.getState().askScene('Same?', FRAME);
+    const ownId = analyzeVisionMock.mock.calls[0][2];
+    useAIStore.getState().setLatestResponse({
+      query: 'Same?', response: 'Theirs.', requestId: 'other-client', timestamp: 1,
+    });
+    analyzeVisionMock.mockResolvedValueOnce({ text: 'New answer.' });
+    await useAIStore.getState().askScene('Newer?', FRAME);
+
+    useAIStore.getState().setLatestResponse({
+      query: 'Same?', response: 'Old answer.', requestId: ownId, timestamp: 2,
+    });
+
+    expect(useAIStore.getState().latestResponse?.response).toBe('New answer.');
+  });
+
+  const background = {
+    'auto-analysis': async () => {
+      analyzeTrackingMock.mockResolvedValueOnce({ analysis: { text: 'Background.' } });
+      await useAIStore.getState().analyzeTracking(undefined, { background: true });
+    },
+    'a gesture query': async () => {
+      sendAIQueryMock.mockResolvedValueOnce({ text: 'Background.' });
+      await useAIStore.getState().sendQuery('Pointing?', undefined, { background: true });
+    },
+    'a foreign broadcast': async () => {
+      useAIStore.getState().setLatestResponse({ query: 'wave', response: 'Background.', timestamp: 1 });
+    },
+  };
+
+  describe.each(Object.entries(background))('%s', (_name, run) => {
+    it('neither answers over a pending question nor ends its processing', async () => {
+      const question = deferred(analyzeVisionMock);
+      const pending = useAIStore.getState().askScene('Mine?', FRAME);
+
+      await run();
+
+      expect(useAIStore.getState().isProcessing).toBe(true);
+      expect(useAIStore.getState().latestResponse).toBeNull();
+      question.resolve({ text: 'My answer.' });
+      await expect(pending).resolves.toBe(true);
+    });
+
+    it('leaves the answer on screen alone, and resumes once the ask bar closes', async () => {
+      useAppStore.setState({ askOpen: true });
+      analyzeVisionMock.mockResolvedValueOnce({ text: 'My answer.' });
+      await useAIStore.getState().askScene('Mine?', FRAME);
+
+      await run();
+      expect(useAIStore.getState().latestResponse?.response).toBe('My answer.');
+
+      useAppStore.setState({ askOpen: false });
+      await run();
+      expect(useAIStore.getState().latestResponse?.response).toBe('Background.');
+    });
+  });
+
+  it('does not let analysis started before a question replace its answer', async () => {
+    const analysis = deferred(analyzeTrackingMock);
+    const early = useAIStore.getState().analyzeTracking(undefined, { background: true });
+    analyzeVisionMock.mockResolvedValueOnce({ text: 'My answer.' });
+    await useAIStore.getState().askScene('Mine?', FRAME);
+
+    analysis.resolve({ analysis: { text: 'Background.' } });
+
+    await expect(early).resolves.toBe(false);
+    expect(useAIStore.getState().latestResponse?.response).toBe('My answer.');
+  });
+
   it('drops the WebSocket echo of its own questions, in any order', async () => {
     analyzeVisionMock.mockResolvedValueOnce({ text: 'Old answer.' });
     await useAIStore.getState().askScene('Older?', FRAME);
     const newer = deferred(analyzeVisionMock);
     const second = useAIStore.getState().askScene('Newer?', FRAME);
 
-    useAIStore.getState().setLatestResponse({ query: 'Older?', response: 'Old answer.', timestamp: 1 });
+    useAIStore.getState().setLatestResponse({
+      query: 'Older?',
+      response: 'Old answer.',
+      requestId: analyzeVisionMock.mock.calls[0][2],
+      timestamp: 1,
+    });
     expect(useAIStore.getState().isProcessing).toBe(true);
     newer.resolve({ text: 'New answer.' });
     await second;

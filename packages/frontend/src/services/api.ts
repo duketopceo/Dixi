@@ -151,9 +151,9 @@ export const apiService = {
     }
   },
 
-  async sendAIQuery(query: string, context?: any) {
+  async sendAIQuery(query: string, context?: any, requestId?: string) {
     try {
-      const response = await api.post('/ai/infer', { query, context });
+      const response = await api.post('/ai/infer', { query, context, requestId });
       return response.data;
     } catch (error) {
       handleApiError(error);
@@ -268,9 +268,9 @@ export const apiService = {
   },
 
   // Vision AI endpoints
-  async analyzeVision(prompt?: string, image?: string) {
+  async analyzeVision(prompt?: string, image?: string, requestId?: string) {
     try {
-      const payload: { prompt?: string; image?: string } = { prompt };
+      const payload: { prompt?: string; image?: string; requestId?: string } = { prompt, requestId };
       if (image) {
         payload.image = image;
       }
@@ -319,9 +319,9 @@ export const apiService = {
     }
   },
 
-  async analyzeTracking(prompt?: string) {
+  async analyzeTracking(prompt?: string, requestId?: string) {
     try {
-      const response = await api.post('/tracking/analyze', { prompt }, { timeout: 60000 });
+      const response = await api.post('/tracking/analyze', { prompt, requestId }, { timeout: 60000 });
       return response.data;
     } catch (error) {
       handleApiError(error);
