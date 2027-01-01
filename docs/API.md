@@ -649,12 +649,15 @@ Analyze an image with the vision model (`OLLAMA_VISION_MODEL`, default `llava:7b
 **Request:** Build a complete data URL from a local image, then send it. Replace `frame.jpg` with a JPEG, PNG, or WebP file and keep the MIME prefix consistent with the file type.
 ```bash
 IMAGE_B64="$(base64 < frame.jpg | tr -d '\n')"
+# The JSON goes through stdin: an image is too large for a command-line argument.
 curl -X POST http://localhost:3001/api/ai/vision/analyze \
   -H "Content-Type: application/json" \
-  -d "{
-    \"prompt\": \"What is on the table?\",
-    \"image\": \"data:image/jpeg;base64,${IMAGE_B64}\"
-  }"
+  --data-binary @- <<EOF
+{
+  "prompt": "What is on the table?",
+  "image": "data:image/jpeg;base64,${IMAGE_B64}"
+}
+EOF
 ```
 
 **Request Body Schema:**

@@ -488,6 +488,26 @@ describe('AIInputBar', () => {
     });
   });
 
+  it.each(['Analyze what the camera sees', 'Analyze current scene with tracking'])(
+    'stops dictation and keeps the draft when "%s" is clicked',
+    (name) => {
+      installSpeech();
+      mocks.analyzeVision.mockReturnValueOnce(new Promise(() => {}));
+      mocks.analyzeTracking.mockReturnValueOnce(new Promise(() => {}));
+      render(<AIInputBar />);
+      openGestureBar();
+      const recognition = FakeSpeechRecognition.instances[0];
+      act(() => {
+        recognition.onresult?.(resultEvent([{ transcript: 'what is', isFinal: false }]));
+      });
+
+      fireEvent.click(screen.getByRole('button', { name }));
+
+      expect(recognition.stopCalls).toBe(1);
+      expect(screen.getByRole('textbox')).toHaveValue('what is');
+    }
+  );
+
   it('ignores a scene response completion after Escape and reopen', async () => {
     let rejectRequest: (reason?: unknown) => void = () => undefined;
     mocks.analyzeVision.mockImplementationOnce(

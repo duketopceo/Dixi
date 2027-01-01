@@ -147,6 +147,20 @@ describe('GestureShapes interaction', () => {
     expect(useInteractionStore.getState().pinchOccupied).toEqual({ left: false, right: false });
   });
 
+  it('marks both hands occupied while the second hand scales a held shape', async () => {
+    render(<GestureShapes />);
+    await setTracking(tracking(null, handAt(SHAPE_A.x, SHAPE_A.y, 'pinch')));
+    await setTracking(tracking(
+      handAt(0.95, 0.95, 'pinch'),
+      handAt(SHAPE_A.x, SHAPE_A.y, 'pinch'),
+    ));
+    expect(useInteractionStore.getState().pinchOccupied).toEqual({ left: true, right: true });
+
+    // Once the grab is released, the other pinch no longer counts as scaling.
+    await setTracking(tracking(handAt(0.95, 0.95, 'pinch'), null));
+    expect(useInteractionStore.getState().pinchOccupied).toEqual({ left: false, right: false });
+  });
+
   it('resets both hands on unmount', async () => {
     const { unmount } = render(<GestureShapes />);
     await setTracking(tracking(

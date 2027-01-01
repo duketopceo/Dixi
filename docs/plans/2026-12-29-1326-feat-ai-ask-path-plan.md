@@ -167,7 +167,8 @@ stateDiagram-v2
   Holding --> Idle: pinch released or hand lost
   Suppressed --> Idle: pinch released or hand lost
   Fired --> Idle: pinch released or hand lost
-  Idle --> Idle: suppress active pinch on menu, calibration, bar open, or editable focus
+  Idle --> Suppressed: pinch already held while menu, calibration, bar, editable focus, or stopped tracking blocks it
+  Holding --> Suppressed: menu, calibration, bar, editable focus, or stopped tracking blocks it
 ```
 
 Mode and source behavior:

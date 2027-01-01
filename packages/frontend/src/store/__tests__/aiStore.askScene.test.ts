@@ -1,12 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { analyzeVisionMock } = vi.hoisted(() => ({
+const { analyzeVisionMock, sendAIQueryMock, analyzeTrackingMock } = vi.hoisted(() => ({
   analyzeVisionMock: vi.fn(),
+  sendAIQueryMock: vi.fn(),
+  analyzeTrackingMock: vi.fn(),
 }));
 
 vi.mock('../../services/api', () => ({
   apiService: {
     analyzeVision: analyzeVisionMock,
+    sendAIQuery: sendAIQueryMock,
+    analyzeTracking: analyzeTrackingMock,
   },
 }));
 
@@ -124,4 +128,74 @@ describe('AI store askScene', () => {
 
     expect(analyzeVisionMock).toHaveBeenCalledWith('Describe the scene', undefined);
   });
+
+  function deferred(mock: typeof analyzeVisionMock) {
+    let resolve: (value: unknown) => void = () => undefined;
+    let reject: (reason: unknown) => void = () => undefined;
+    mock.mockReturnValueOnce(new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    }));
+    return { resolve, reject };
+  }
+
+  it.each(['success', 'failure'])(
+    'ignores the late %s of a superseded scene question',
+    async (outcome) => {
+      const older = deferred(analyzeVisionMock);
+      const newer = deferred(analyzeVisionMock);
+      const first = useAIStore.getState().askScene('Older?', FRAME);
+      const second = useAIStore.getState().askScene('Newer?', FRAME);
+
+      newer.resolve({ text: 'New answer.' });
+      await expect(second).resolves.toBe(true);
+      if (outcome === 'success') older.resolve({ text: 'Old answer.' });
+      else older.reject(new Error('old failure'));
+
+      await expect(first).resolves.toBeNull();
+      expect(useAIStore.getState().latestResponse?.response).toBe('New answer.');
+      expect(useAIStore.getState().responseHistory).toHaveLength(1);
+    }
+  );
+
+  it('drops the WebSocket echo of its own questions, in any order', async () => {
+    analyzeVisionMock.mockResolvedValueOnce({ text: 'Old answer.' });
+    await useAIStore.getState().askScene('Older?', FRAME);
+    const newer = deferred(analyzeVisionMock);
+    const second = useAIStore.getState().askScene('Newer?', FRAME);
+
+    useAIStore.getState().setLatestResponse({ query: 'Older?', response: 'Old answer.', timestamp: 1 });
+    expect(useAIStore.getState().isProcessing).toBe(true);
+    newer.resolve({ text: 'New answer.' });
+    await second;
+
+    expect(useAIStore.getState().latestResponse?.response).toBe('New answer.');
+    expect(useAIStore.getState().responseHistory).toHaveLength(2);
+  });
+
+  it('keeps a late text answer in chat history without replacing a newer scene answer', async () => {
+    const older = deferred(sendAIQueryMock);
+    const first = useAIStore.getState().sendQueryWithTracking('Older text?');
+    analyzeVisionMock.mockResolvedValueOnce({ text: 'New answer.' });
+    await useAIStore.getState().askScene('Newer?', FRAME);
+
+    older.resolve({ text: 'Old answer.' });
+    await first;
+
+    expect(useAIStore.getState().latestResponse?.response).toBe('New answer.');
+    expect(useAIStore.getState().chatHistory.map((m) => m.response)).toEqual(['Old answer.']);
+  });
+
+  it('does not let background analysis supersede the question being answered', async () => {
+    const question = deferred(analyzeVisionMock);
+    const pending = useAIStore.getState().askScene('Mine?', FRAME);
+    analyzeTrackingMock.mockResolvedValueOnce({ analysis: { text: 'Background.' } });
+    await useAIStore.getState().analyzeTracking(undefined, { background: true });
+
+    question.resolve({ text: 'My answer.' });
+
+    await expect(pending).resolves.toBe(true);
+    expect(useAIStore.getState().latestResponse?.response).toBe('My answer.');
+  });
 });
+

@@ -102,6 +102,7 @@ const AIInputBar: React.FC = () => {
 
       const success = await useAIStore.getState().askScene(prompt, image);
       if (askSessionTokenRef.current !== sessionToken || !useAppStore.getState().askOpen) return;
+      if (success === null) return;
       if (success) {
         if (!preserveDraft) {
           setInput('');
@@ -264,7 +265,7 @@ const AIInputBar: React.FC = () => {
   useEffect(() => {
     if (autoAnalysisEnabled) {
       autoAnalysisIntervalRef.current = setInterval(() => {
-        useAIStore.getState().analyzeTracking().catch((error) => {
+        useAIStore.getState().analyzeTracking(undefined, { background: true }).catch((error) => {
           console.error('Auto-analysis failed:', error);
         });
       }, autoAnalysisInterval);
@@ -305,17 +306,19 @@ const AIInputBar: React.FC = () => {
 
   const handleVisionAnalysis = async () => {
     if (useAIStore.getState().isProcessing) return;
+    stopDictation();
     await submitSceneQuestion(VISION_DEFAULT_PROMPT, { preserveDraft: true });
   };
 
   const handleAnalyzeTracking = async () => {
     if (useAIStore.getState().isProcessing) return;
+    stopDictation();
     const sessionToken = askSessionTokenRef.current;
     setNotice(null);
     try {
-      await useAIStore.getState().analyzeTracking(input.trim() || undefined);
+      const applied = await useAIStore.getState().analyzeTracking(input.trim() || undefined);
       if (askSessionTokenRef.current !== sessionToken || !useAppStore.getState().askOpen) return;
-      setInput('');
+      if (applied) setInput('');
     } catch (error) {
       console.error('Failed to analyze tracking:', error);
       if (askSessionTokenRef.current !== sessionToken || !useAppStore.getState().askOpen) return;

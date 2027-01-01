@@ -150,8 +150,13 @@ describe('AskHoldDetector', () => {
 
   it('reset returns both hands to idle and a malformed hand is treated as absent', () => {
     const detector = new AskHoldDetector();
-    detector.observe(hands('left', 0.2, 0.2), 0, EMPTY);
-    detector.observe(hands('right', 0.8, 0.8), 0, EMPTY);
+    const both: AskHandsSnapshot = {
+      left: { detected: true, gesture: 'pinch', position: { x: 0.2, y: 0.2 } },
+      right: { detected: true, gesture: 'pinch', position: { x: 0.8, y: 0.8 } },
+    };
+    detector.observe(both, 0, EMPTY);
+    expect(detector.getState('left')).toBe('holding');
+    expect(detector.getState('right')).toBe('holding');
     detector.reset();
     expect(detector.getState('left')).toBe('idle');
     expect(detector.getState('right')).toBe('idle');

@@ -29,6 +29,11 @@ function handsFromTracking(tracking: TrackingData | null): AskHandsSnapshot {
   };
 }
 
+/** Browser tracking that is not running leaves its last snapshot frozen. */
+function isTrackingUnavailable(vision: { mode: string; status: string }): boolean {
+  return vision.mode === 'browser' && vision.status !== 'running';
+}
+
 export function isEditableElementFocused(): boolean {
   if (typeof document === 'undefined') return false;
   const active = document.activeElement as HTMLElement | null;
@@ -89,6 +94,7 @@ export function usePinchHoldAsk(): void {
         app.menuOpen ||
         app.askOpen ||
         vision.calibrating ||
+        isTrackingUnavailable(vision) ||
         isEditableElementFocused()
       );
     };
@@ -153,7 +159,10 @@ export function usePinchHoldAsk(): void {
       }
     });
     const unsubscribeVision = useVisionStore.subscribe((state, prevState) => {
-      if (state.calibrating && !prevState.calibrating) {
+      if (
+        (state.calibrating && !prevState.calibrating) ||
+        (isTrackingUnavailable(state) && !isTrackingUnavailable(prevState))
+      ) {
         suppressCurrentPinches();
       }
     });

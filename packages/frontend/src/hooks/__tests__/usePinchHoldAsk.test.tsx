@@ -51,7 +51,7 @@ describe('usePinchHoldAsk', () => {
       askSource: null,
       openAsk: openAskSpy,
     });
-    useVisionStore.setState({ calibrating: false });
+    useVisionStore.setState({ calibrating: false, mode: 'browser', status: 'running' });
     useTrackingStore.setState({ currentTracking: null, trackingHistory: [] });
     useInteractionStore.getState().resetPinchOccupancy();
   });
@@ -223,5 +223,46 @@ describe('usePinchHoldAsk', () => {
     unmount();
     advance(ASK_HOLD_MS);
     expect(openAskSpy).not.toHaveBeenCalled();
+  });
+
+  it.each(['error', 'idle'] as const)(
+    'cancels a pending hold when browser tracking goes to %s',
+    (status) => {
+      renderHook(() => usePinchHoldAsk());
+
+      setTracking(hand('pinch'));
+      advance(300);
+      act(() => {
+        useVisionStore.getState().setStatus(status);
+      });
+      advance(ASK_HOLD_MS);
+      expect(openAskSpy).not.toHaveBeenCalled();
+
+      // The same held pinch stays suppressed once tracking comes back.
+      act(() => {
+        useVisionStore.getState().setStatus('running');
+      });
+      setTracking(hand('pinch'));
+      advance(ASK_HOLD_MS);
+      expect(openAskSpy).not.toHaveBeenCalled();
+    }
+  );
+
+  it('does not start a hold while browser tracking is unavailable', () => {
+    useVisionStore.setState({ status: 'error' });
+    renderHook(() => usePinchHoldAsk());
+
+    setTracking(hand('pinch'));
+    advance(ASK_HOLD_MS * 2);
+    expect(openAskSpy).not.toHaveBeenCalled();
+  });
+
+  it('ignores browser tracker status in server mode', () => {
+    useVisionStore.setState({ mode: 'server', status: 'idle' });
+    renderHook(() => usePinchHoldAsk());
+
+    setTracking(hand('pinch'));
+    advance(ASK_HOLD_MS);
+    expect(openAskSpy).toHaveBeenCalledTimes(1);
   });
 });
