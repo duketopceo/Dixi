@@ -33,7 +33,9 @@ describe('useWebSocket ai_response', () => {
     analyzeVisionMock.mockReturnValueOnce(new Promise(() => {}));
     void useAIStore.getState().askScene('Newer?');
 
-    FakeWebSocket.last.onmessage?.({
+    const { onmessage } = FakeWebSocket.last;
+    expect(onmessage).toBeTypeOf('function');
+    onmessage!({
       data: JSON.stringify({
         type: 'ai_response',
         data: {
