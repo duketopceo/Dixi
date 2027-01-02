@@ -45,6 +45,7 @@ vi.mock('../../../hooks/usePinchHoldAsk', () => ({
 }));
 
 const FRAME = 'data:image/jpeg;base64,ZmFrZS1mcmFtZQ==';
+const WAIT_MESSAGE = 'Still answering your last question. Wait for it to finish, then ask again.';
 
 class FakeSpeechRecognition implements SpeechRecognitionLike {
   static instances: FakeSpeechRecognition[] = [];
@@ -635,4 +636,162 @@ describe('AIInputBar', () => {
     expect(restartedButton).toHaveAttribute('aria-pressed', 'false');
     expect(restartedButton.className).not.toContain('active');
   });
+
+  it.each([
+    ['the menu', () => useAppStore.setState({ menuOpen: true }), () => useAppStore.setState({ menuOpen: false })],
+    ['calibration', () => useVisionStore.setState({ calibrating: true }), () => useVisionStore.setState({ calibrating: false })],
+  ])('stops dictation and sends no frame while %s covers the ask bar', async (_name, cover, uncover) => {
+    installSpeech();
+    render(<AIInputBar />);
+    openGestureBar();
+    const recognition = FakeSpeechRecognition.instances[0];
+    const input = screen.getByRole('textbox');
+    act(() => {
+      recognition.onresult?.(resultEvent([{ transcript: 'what is', isFinal: false }]));
+    });
+
+    act(() => {
+      cover();
+    });
+    expect(recognition.stopCalls).toBe(1);
+    expect(screen.queryByText(/Listening\.\.\./)).toBeNull();
+
+    // A late final transcript, then every manual way in.
+    await act(async () => {
+      recognition.onresult?.(resultEvent([{ transcript: 'what is on the wall?', isFinal: true }]));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Start voice input' }));
+    });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: 'Enter' });
+    });
+    await act(async () => {
+      fireEvent.submit(input.closest('form') as HTMLFormElement);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Analyze what the camera sees' }));
+    });
+
+    expect(FakeSpeechRecognition.instances).toHaveLength(1);
+    expect(mocks.captureFrameDataUrl).not.toHaveBeenCalled();
+    expect(mocks.analyzeVision).not.toHaveBeenCalled();
+
+    // Closing the overlay keeps the draft and leaves the microphone off.
+    act(() => {
+      uncover();
+    });
+    expect(FakeSpeechRecognition.instances).toHaveLength(1);
+    expect(input).toHaveValue('what is');
+    expect(screen.getByRole('button', { name: 'Start voice input' })).toBeInTheDocument();
+  });
+
+  it('waits instead of starting the microphone when reopened with a question pending', async () => {
+    installSpeech();
+    let resolveRequest: (value: unknown) => void = () => undefined;
+    mocks.analyzeVision.mockImplementationOnce(
+      () => new Promise((resolve) => {
+        resolveRequest = resolve;
+      })
+    );
+    render(<AIInputBar />);
+    openGestureBar();
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: 'First question' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.keyDown(window, { code: 'Escape' });
+
+    openGestureBar();
+
+    expect(FakeSpeechRecognition.instances).toHaveLength(1);
+    expect(screen.getByText(WAIT_MESSAGE)).toBeInTheDocument();
+
+    await act(async () => {
+      resolveRequest({ text: 'First answer.' });
+    });
+    await waitFor(() => {
+      expect(screen.queryByText(WAIT_MESSAGE)).toBeNull();
+    });
+    expect(FakeSpeechRecognition.instances).toHaveLength(1);
+  });
+
+  it.each(['gesture', 'keyboard'] as const)(
+    'keeps the %s transcript as a draft if a request started while listening',
+    async (source) => {
+      installSpeech();
+      render(<AIInputBar />);
+      act(() => {
+        useAppStore.getState().openAsk(source);
+      });
+      if (source === 'keyboard') {
+        fireEvent.click(screen.getByRole('button', { name: 'Start voice input' }));
+      }
+      const recognition = FakeSpeechRecognition.instances[0];
+      act(() => {
+        useAIStore.setState({ isProcessing: true });
+      });
+
+      await act(async () => {
+        recognition.onresult?.(resultEvent([{ transcript: 'and now?', isFinal: true }]));
+      });
+
+      expect(screen.getByRole('textbox')).toHaveValue('and now?');
+      expect(screen.getByText(WAIT_MESSAGE)).toBeInTheDocument();
+      expect(mocks.captureFrameDataUrl).not.toHaveBeenCalled();
+      expect(mocks.analyzeVision).not.toHaveBeenCalled();
+      expect(mocks.sendAIQuery).not.toHaveBeenCalled();
+
+      act(() => {
+        useAIStore.setState({ isProcessing: false });
+      });
+      expect(screen.queryByText(WAIT_MESSAGE)).toBeNull();
+      expect(screen.getByRole('textbox')).toHaveValue('and now?');
+    }
+  );
+
+  it('lets the mic button stop a running dictation while a request is pending', () => {
+    installSpeech();
+    render(<AIInputBar />);
+    openGestureBar();
+    act(() => {
+      useAIStore.setState({ isProcessing: true });
+    });
+
+    const stopButton = screen.getByRole('button', { name: 'Stop voice input' });
+    expect(stopButton).toBeEnabled();
+    fireEvent.click(stopButton);
+
+    expect(FakeSpeechRecognition.instances[0].stopCalls).toBe(1);
+    expect(screen.getByRole('button', { name: 'Start voice input' })).toBeDisabled();
+  });
+
+  it.each([
+    ['the menu', () => useAppStore.setState({ menuOpen: true }), () => useAppStore.setState({ menuOpen: false })],
+    ['calibration', () => useVisionStore.setState({ calibrating: true }), () => useVisionStore.setState({ calibrating: false })],
+  ])('runs no tracking frame analysis while %s covers the ask bar', async (_name, cover, uncover) => {
+    vi.useFakeTimers();
+    try {
+      useAIStore.setState({ autoAnalysisEnabled: true, autoAnalysisInterval: 1000 });
+      render(<AIInputBar />);
+      openGestureBar();
+      act(() => {
+        cover();
+      });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Analyze current scene with tracking' }));
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(mocks.analyzeTracking).not.toHaveBeenCalled();
+
+      await act(async () => {
+        uncover();
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(mocks.analyzeTracking).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
+

@@ -22,6 +22,12 @@ const SCENE_PROMPT_TOO_LONG_MESSAGE =
   'Scene questions must be 1,000 characters or fewer. Shorten your question and try again.';
 const TEXT_QUERY_FAILED_MESSAGE = 'Could not send the question. Check the backend and try again.';
 const LISTENING_MESSAGE = 'Listening... Speak your question, or type below.';
+const WAIT_MESSAGE = 'Still answering your last question. Wait for it to finish, then ask again.';
+
+/** The launcher or calibration is in front of the ask bar. */
+function isOverlayActive(): boolean {
+  return useAppStore.getState().menuOpen || useVisionStore.getState().calibrating;
+}
 
 function isEditableEventTarget(target: EventTarget | null): boolean {
   const element = target as HTMLElement | null;
@@ -80,7 +86,12 @@ const AIInputBar: React.FC = () => {
   const submitSceneQuestion = useCallback(
     async (rawPrompt: string, options?: { preserveDraft?: boolean }) => {
       const prompt = rawPrompt.trim();
-      if (!prompt || useAIStore.getState().isProcessing) return;
+      // Never capture a frame from behind an overlay.
+      if (!prompt || isOverlayActive()) return;
+      if (useAIStore.getState().isProcessing) {
+        setNotice(WAIT_MESSAGE);
+        return;
+      }
 
       const preserveDraft = options?.preserveDraft === true;
       setNotice(null);
@@ -121,7 +132,11 @@ const AIInputBar: React.FC = () => {
 
   const submitTextQuery = useCallback(async (rawQuery: string) => {
     const query = rawQuery.trim();
-    if (!query || useAIStore.getState().isProcessing) return;
+    if (!query) return;
+    if (useAIStore.getState().isProcessing) {
+      setNotice(WAIT_MESSAGE);
+      return;
+    }
 
     const sessionToken = askSessionTokenRef.current;
     setNotice(null);
@@ -137,7 +152,11 @@ const AIInputBar: React.FC = () => {
   }, []);
 
   const startListening = useCallback(() => {
-    if (dictationSessionRef.current) return;
+    if (dictationSessionRef.current || isOverlayActive()) return;
+    if (useAIStore.getState().isProcessing) {
+      setNotice(WAIT_MESSAGE);
+      return;
+    }
     setNotice(null);
     if (!isSpeechSupported()) {
       setNotice(SPEECH_UNSUPPORTED_MESSAGE);
@@ -247,6 +266,27 @@ const AIInputBar: React.FC = () => {
     };
   }, [askOpen, askSource, startListening, stopDictation]);
 
+  // Stop the microphone the moment an overlay covers the bar. Store
+  // subscriptions run synchronously, so no transcript can slip in before a
+  // re-render. Closing the overlay does not restart it; the mic button does.
+  useEffect(() => {
+    const stopIfCovered = () => {
+      if (isOverlayActive()) stopDictation();
+    };
+    const unsubscribeApp = useAppStore.subscribe(stopIfCovered);
+    const unsubscribeVision = useVisionStore.subscribe(stopIfCovered);
+    return () => {
+      unsubscribeApp();
+      unsubscribeVision();
+    };
+  }, [stopDictation]);
+
+  useEffect(() => {
+    if (!isProcessing) {
+      setNotice((prev) => (prev === WAIT_MESSAGE ? null : prev));
+    }
+  }, [isProcessing]);
+
   useEffect(() => {
     if (refocusTick > 0 && askOpen) {
       inputRef.current?.focus();
@@ -265,6 +305,8 @@ const AIInputBar: React.FC = () => {
   useEffect(() => {
     if (autoAnalysisEnabled) {
       autoAnalysisIntervalRef.current = setInterval(() => {
+        // The backend analyses a camera frame; skip while an overlay is in front.
+        if (isOverlayActive()) return;
         useAIStore.getState().analyzeTracking(undefined, { background: true }).catch((error) => {
           console.error('Auto-analysis failed:', error);
         });
@@ -311,7 +353,7 @@ const AIInputBar: React.FC = () => {
   };
 
   const handleAnalyzeTracking = async () => {
-    if (useAIStore.getState().isProcessing) return;
+    if (isOverlayActive() || useAIStore.getState().isProcessing) return;
     stopDictation();
     const sessionToken = askSessionTokenRef.current;
     setNotice(null);
@@ -433,7 +475,7 @@ const AIInputBar: React.FC = () => {
               type="button"
               className={`ai-mic-button ${isListening ? 'active' : ''}`}
               onClick={toggleDictation}
-              disabled={isProcessing}
+              disabled={isProcessing && !isListening}
               aria-label={isListening ? 'Stop voice input' : 'Start voice input'}
               aria-pressed={isListening}
               title={isListening ? 'Stop voice input' : 'Start voice input'}
