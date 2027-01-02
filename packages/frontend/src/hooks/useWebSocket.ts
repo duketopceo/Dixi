@@ -164,10 +164,9 @@ class WebSocketManager {
                   );
                 }
               } else {
-                // Final response
+                // Final response; the store also settles processing and streaming
+                // state, and leaves both alone for an echo it drops.
                 useAIStore.getState().setLatestResponse(message.data);
-                // Clear streaming state
-                useAIStore.getState().setProcessing(false);
               }
               break;
             case 'projection':

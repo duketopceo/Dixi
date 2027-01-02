@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { AIService } from '../services/ai';
 import { getWSService } from '../services/wsService';
 import { aiLimiter, visionLimiter } from '../middleware/rateLimiter';
-import { validateAIInfer, validateAIInit } from '../middleware/validation';
+import { validateAIInfer, validateAIInit, validateVisionAnalyze } from '../middleware/validation';
 import logger from '../utils/logger';
 
 const router = Router();
@@ -44,7 +44,7 @@ router.post('/initialize', validateAIInit, async (req: Request, res: Response) =
 // Generate AI inference (with rate limiting)
 router.post('/infer', aiLimiter, validateAIInfer, async (req: Request, res: Response) => {
   try {
-    const { query, context } = req.body;
+    const { query, context, requestId } = req.body;
     
     logger.info('AI inference requested', { queryLength: query.length, hasContext: !!context });
     const startTime = Date.now();
@@ -58,6 +58,7 @@ router.post('/infer', aiLimiter, validateAIInfer, async (req: Request, res: Resp
     const wsService = getWSService();
     if (wsService) {
       wsService.broadcastAIResponse({
+        requestId,
         query,
         response: response.text,
         metadata: response.metadata,
@@ -122,12 +123,13 @@ router.post('/stream', aiLimiter, validateAIInfer, async (req: Request, res: Res
   }
 });
 
-// Analyze current camera frame with vision model
-router.post('/vision/analyze', visionLimiter, async (req: Request, res: Response) => {
+// Analyze a supplied camera frame, or capture the current frame when none is supplied
+router.post('/vision/analyze', visionLimiter, validateVisionAnalyze, async (req: Request, res: Response) => {
   try {
-    const { prompt, includeContext } = req.body;
+    const { prompt, includeContext, image, requestId } = req.body;
+    const hasSuppliedImage = typeof image === 'string' && image.length > 0;
     
-    logger.info('Vision analysis requested', { includeContext: includeContext !== false });
+    logger.info('Vision analysis requested', { includeContext: includeContext !== false, hasSuppliedImage });
     
     // Check if vision model is available
     const hasVision = await aiService.isVisionModelAvailable();
@@ -138,9 +140,9 @@ router.post('/vision/analyze', visionLimiter, async (req: Request, res: Response
       });
     }
     
-    // Get context (gesture + face data) if requested
+    // A supplied browser frame already has the scene; legacy context fetch only applies to server capture
     let context: { gesture?: any; face?: any } | undefined;
-    if (includeContext !== false) {
+    if (!hasSuppliedImage && includeContext !== false) {
       try {
         const axios = require('axios');
         const VISION_SERVICE_URL = process.env.VISION_SERVICE_URL || 'http://localhost:5001';
@@ -161,12 +163,18 @@ router.post('/vision/analyze', visionLimiter, async (req: Request, res: Response
       }
     }
     
-    const response = await aiService.analyzeCurrentFrame(prompt, context);
+    const imageMimeType = hasSuppliedImage
+      ? /^data:([^;]+);base64,/.exec(image)?.[1] ?? 'image/jpeg'
+      : 'image/jpeg';
+    const response = hasSuppliedImage
+      ? await aiService.analyzeImage(image.slice(image.indexOf(',') + 1), prompt, imageMimeType)
+      : await aiService.analyzeCurrentFrame(prompt, context);
 
     // Broadcast AI response via WebSocket
     const wsService = getWSService();
     if (wsService) {
       wsService.broadcastAIResponse({
+        requestId,
         query: prompt || 'Vision analysis',
         response: response.text,
         metadata: { ...response.metadata, analysisType: 'vision', context },

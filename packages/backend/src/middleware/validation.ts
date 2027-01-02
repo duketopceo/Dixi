@@ -1,31 +1,91 @@
 import { body, param, query, validationResult } from 'express-validator';
 import { Request, Response, NextFunction } from 'express';
 import logger from '../utils/logger';
+import { MAX_QUERY_LENGTH } from '../services/cache';
 
 // Middleware to check validation results
 export const validate = (req: Request, res: Response, next: NextFunction) => {
-  const errors = validationResult(req);
-  if (!errors.isEmpty()) {
-    logger.warn('Validation failed', { errors: errors.array(), path: req.path });
+  const result = validationResult(req);
+  if (!result.isEmpty()) {
+    // Omit rejected values so payloads (for example base64 images) never reach logs or responses.
+    const errors = result.array().map((error) => {
+      const safe = { ...(error as unknown as Record<string, unknown>) };
+      delete safe.value;
+      return safe;
+    });
+    logger.warn('Validation failed', { errors, path: req.path });
     return res.status(400).json({
       error: 'Validation failed',
-      details: errors.array()
+      details: errors
     });
   }
   next();
 };
+
+// Optional client-made id, echoed on the WebSocket broadcast so the sender can
+// recognise its own answer.
+const validateRequestId = body('requestId')
+  .optional()
+  .isString()
+  .bail()
+  .matches(/^[A-Za-z0-9_-]{1,64}$/)
+  .withMessage('requestId must be 1 to 64 letters, digits, hyphens or underscores');
+
+export const validateTrackingAnalyze = [validateRequestId, validate];
 
 // AI inference validation
 export const validateAIInfer = [
   body('query')
     .isString()
     .trim()
-    .isLength({ min: 1, max: 5000 })
-    .withMessage('Query must be between 1 and 5000 characters'),
+    .isLength({ min: 1, max: MAX_QUERY_LENGTH })
+    .withMessage(`Query must be between 1 and ${MAX_QUERY_LENGTH} characters`),
   body('context')
     .optional()
     .isObject()
     .withMessage('Context must be an object'),
+  validateRequestId,
+  validate
+];
+
+// Vision analysis validation
+export const MAX_VISION_IMAGE_DATA_URL_LENGTH = 4_000_000;
+const VISION_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+export const validateVisionAnalyze = [
+  body('image')
+    .optional()
+    .isString()
+    .withMessage('Image must be a base64 data URL string')
+    .bail()
+    .isLength({ max: MAX_VISION_IMAGE_DATA_URL_LENGTH })
+    .withMessage('Image must be at most 4000000 characters')
+    .bail()
+    .custom((value: string) => {
+      const match = /^data:([^;]+);base64,(.*)$/s.exec(value);
+      if (!match || !VISION_IMAGE_MIME_TYPES.includes(match[1])) {
+        return false;
+      }
+      const payload = match[2];
+      if (payload.length === 0) {
+        return false;
+      }
+      return /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{4})$/.test(payload);
+    })
+    .withMessage('Image must be a valid jpeg, png, or webp base64 data URL'),
+  body('prompt')
+    .optional()
+    .isString()
+    .withMessage('Prompt must be a string')
+    .bail()
+    .trim()
+    .isLength({ min: 1, max: 1000 })
+    .withMessage('Prompt must be between 1 and 1000 characters'),
+  body('includeContext')
+    .optional()
+    .isBoolean({ strict: true })
+    .withMessage('includeContext must be a boolean'),
+  validateRequestId,
   validate
 ];
 

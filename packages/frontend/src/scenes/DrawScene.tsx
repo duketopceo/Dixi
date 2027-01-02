@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useCallback } from 'react';
 import { useTrackingStore } from '../store/trackingStore';
+import { useInteractionStore } from '../store/interactionStore';
 import {
   resizeCanvasToWindow,
   normalizeCoordinate,
@@ -30,6 +31,10 @@ export const DrawScene: React.FC = () => {
     const hands = tracking?.hands;
     for (const side of ['left', 'right'] as const) {
       const hand = hands?.[side];
+      const isDrawingPinch = Boolean(
+        hand?.detected && hand.position && hand.gesture === 'pinch'
+      );
+      useInteractionStore.getState().setPinchOccupied('draw', side, isDrawingPinch);
       if (!hand?.detected || !hand.position) {
         active.current.delete(side);
         continue;
@@ -60,6 +65,12 @@ export const DrawScene: React.FC = () => {
       }
     }
   }, [tracking]);
+
+  useEffect(() => {
+    return () => {
+      useInteractionStore.getState().releasePinchOccupancy('draw');
+    };
+  }, []);
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;

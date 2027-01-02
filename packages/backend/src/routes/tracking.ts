@@ -3,6 +3,7 @@ import axios from 'axios';
 import { AIService } from '../services/ai';
 import { getWSService } from '../services/wsService';
 import { visionLimiter } from '../middleware/rateLimiter';
+import { validateTrackingAnalyze } from '../middleware/validation';
 import logger from '../utils/logger';
 
 const router = Router();
@@ -78,9 +79,9 @@ router.post('/process', visionLimiter, async (req: Request, res: Response) => {
 });
 
 // Analyze current frame with full context (gesture + face + AI vision)
-router.post('/analyze', visionLimiter, async (req: Request, res: Response) => {
+router.post('/analyze', visionLimiter, validateTrackingAnalyze, async (req: Request, res: Response) => {
   try {
-    const { prompt } = req.body;
+    const { prompt, requestId } = req.body;
     
     logger.info('Combined tracking analysis requested');
     
@@ -114,6 +115,7 @@ router.post('/analyze', visionLimiter, async (req: Request, res: Response) => {
     const wsService = getWSService();
     if (wsService) {
       wsService.broadcastAIResponse({
+        requestId,
         query: prompt || 'Combined tracking analysis',
         response: aiResponse.text,
         metadata: { ...aiResponse.metadata, analysisType: 'tracking', context },

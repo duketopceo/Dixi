@@ -642,6 +642,67 @@ while (true) {
 
 ---
 
+#### POST /api/ai/vision/analyze
+
+Analyze an image with the vision model (`OLLAMA_VISION_MODEL`, default `llava:7b`). Send a browser-captured frame as a base64 data URL, or omit `image` to use the legacy server-side capture and context flow.
+
+**Request:** Build a complete data URL from a local image, then send it. Replace `frame.jpg` with a JPEG, PNG, or WebP file and keep the MIME prefix consistent with the file type.
+```bash
+IMAGE_B64="$(base64 < frame.jpg | tr -d '\n')"
+# The JSON goes through stdin: an image is too large for a command-line argument.
+curl -X POST http://localhost:3001/api/ai/vision/analyze \
+  -H "Content-Type: application/json" \
+  --data-binary @- <<EOF
+{
+  "prompt": "What is on the table?",
+  "image": "data:image/jpeg;base64,${IMAGE_B64}"
+}
+EOF
+```
+
+**Request Body Schema:**
+```json
+{
+  "image": "string (optional, complete base64 data URL including the prefix: jpeg, png, or webp, max 4000000 characters)",
+  "prompt": "string (optional, trimmed, 1-1000 characters)",
+  "includeContext": "boolean (optional, default true; legacy capture path only)",
+  "requestId": "string (optional, 1-64 letters, digits, - or _; repeated in the ai_response WebSocket message. Also accepted by /api/ai/infer and /api/tracking/analyze)"
+}
+```
+
+**Behavior:**
+- When `image` is supplied, the backend validates the data URL, forwards the supplied MIME type with the decoded base64 payload to the vision model, and does not capture a server frame, fetch legacy gesture/face context, or include `context` in the response.
+- When `image` is omitted, the backend captures the current frame from the vision service. Unless `includeContext` is `false`, it also fetches `/gesture/projector` and `/face` context (2-second timeout each) and merges it into the prompt response.
+- When `prompt` is omitted, the vision service uses its default description prompt.
+- The route logs only booleans describing whether an image was supplied and whether context is included; image payloads and prompts are not logged. Validation errors never echo rejected values.
+- The full `image` data URL, including the `data:image/...;base64,` prefix, must be at most 4,000,000 characters.
+- Rate limit: 10 requests per minute per IP (`visionLimiter`).
+
+**Response:**
+```json
+{
+  "text": "A red cube and a blue sphere sit on the table.",
+  "metadata": {
+    "model": "llava:7b",
+    "inferenceTime": 1234,
+    "tokenCount": 14
+  }
+}
+```
+
+On the legacy server-capture path, a `context` object with `gesture` and `face` fields may also be included. Every successful analysis broadcasts a WebSocket `ai_response` message with the prompt (or `Vision analysis`), response text, metadata (`analysisType: "vision"` plus context when available), and timestamp.
+
+**Errors:**
+
+| Status | Body | Cause |
+|---|---|---|
+| 400 | `{"error": "Validation failed", "details": [...]}` | `image` is not a valid jpeg/png/webp base64 data URL or its full data URL exceeds 4,000,000 characters; `prompt` is outside 1-1000 characters; `includeContext` is not a boolean |
+| 429 | `{"error": "Too many vision requests", "message": "..."}` | More than 10 vision requests in a minute from one IP |
+| 503 | `{"error": "Vision model not available", "details": "Run: ollama pull llava:7b"}` | Vision model is not available |
+| 500 | `{"error": "Failed to analyze vision", "details": "..."}` | Vision capture or model analysis failed |
+
+---
+
 ### Projection Endpoints
 
 #### POST /api/projection/save

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — AI ask path (2026-12-29)
+- Pinch-hold gesture and Space open a browser ask bar with voice dictation when supported, typing fallback, and a scene-question flow that captures a JPEG frame and calls `POST /api/ai/vision/analyze`
+- Backend `/api/ai/vision/analyze` accepts a validated optional browser image (JPEG/PNG/WebP data URL, 4 MB cap) and keeps existing camera-context analysis when no image is supplied; image payloads are excluded from failure logs
+- Ask state, per-hand pinch occupancy, frame capture, and speech adapters ship with unit and component tests; docs cover the API contract and ask-path status
+
 ### Fixed — review fix round (2026-10-03)
 - Tracker lifecycle: `stop()` now aborts in-flight `start()` via a generation token — StrictMode remounts no longer leak camera streams or spawn duplicate pump loops; recognizer init shared across concurrent starts; both delegates failing now throws instead of reporting `running` on a dead pump
 - Pump: inference skips unchanged video frames (`currentTime` gate); consecutive-failure cutoff halts into `error` after 30; transient frame errors no longer flip status per frame

@@ -1,5 +1,6 @@
 import { AIService, VisionAnalysisContext, InferenceResponse } from '../ai';
 import { createAIServiceWithEnv, clearAICache, createMockImageBase64 } from './test-utils';
+import logger from '../../utils/logger';
 import axios from 'axios';
 
 describe('AIService - Vision Tests', () => {
@@ -307,7 +308,98 @@ describe('AIService - Vision Tests', () => {
     });
   });
 
-  describe('E. isVisionModelAvailable', () => {
+  describe('E. analyzeImage failure logging', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('should not log the image payload when the vision request fails', async () => {
+      const imageBase64 = 'SECRET_IMAGE_BASE64_ABC';
+      const service = createAIServiceWithEnv({ AI_PROVIDER: 'ollama' });
+      const errorLogSpy = jest.spyOn(logger, 'error').mockReturnValue(logger);
+      const failure = Object.assign(new Error('Request failed with status code 500'), {
+        code: 'ERR_BAD_RESPONSE',
+        response: { status: 500 },
+        config: { data: JSON.stringify({ prompt: 'x', images: [imageBase64] }) }
+      });
+      jest.spyOn(axios, 'post').mockRejectedValueOnce(failure);
+
+      await expect(service.analyzeImage(imageBase64, 'x')).rejects.toThrow(
+        'Vision analysis error: Request failed with status code 500'
+      );
+      expect(errorLogSpy).toHaveBeenCalledWith('Vision analysis failed', {
+        message: 'Request failed with status code 500',
+        code: 'ERR_BAD_RESPONSE',
+        status: 500
+      });
+      expect(JSON.stringify(errorLogSpy.mock.calls)).not.toContain(imageBase64);
+    });
+  });
+
+  describe('F. analyzeImage MIME type forwarding', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it.each(['image/png', 'image/webp'])('should forward %s to Gemini inlineData', async (mimeType) => {
+      const service = createAIServiceWithEnv({
+        AI_PROVIDER: 'gemini',
+        GEMINI_API_KEY: 'test-key',
+        CLOUD_MODEL: 'gemini-test',
+      });
+      const postSpy = jest.spyOn(axios, 'post').mockResolvedValueOnce({
+        data: {
+          candidates: [{ content: { parts: [{ text: 'Image describes a red cube.' }] } }],
+        },
+      });
+
+      const response = await service.analyzeImage('BASE64_PAYLOAD', 'What is this?', mimeType);
+
+      expect(response.text).toBe('Image describes a red cube.');
+      expect(postSpy).toHaveBeenCalledWith(
+        expect.stringContaining('models/gemini-test:generateContent'),
+        expect.objectContaining({
+          contents: [{
+            parts: [
+              { text: 'What is this?' },
+              { inlineData: { mimeType, data: 'BASE64_PAYLOAD' } },
+            ],
+          }],
+        }),
+        expect.objectContaining({ headers: { 'x-goog-api-key': 'test-key' } })
+      );
+    });
+
+    it('should keep image/jpeg for legacy captures that omit a MIME type', async () => {
+      const service = createAIServiceWithEnv({
+        AI_PROVIDER: 'gemini',
+        GEMINI_API_KEY: 'test-key',
+        CLOUD_MODEL: 'gemini-test',
+      });
+      const postSpy = jest.spyOn(axios, 'post').mockResolvedValueOnce({
+        data: {
+          candidates: [{ content: { parts: [{ text: 'Legacy capture.' }] } }],
+        },
+      });
+
+      await service.analyzeImage('LEGACY_PAYLOAD', 'Describe the scene.');
+
+      expect(postSpy).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          contents: [{
+            parts: [
+              { text: 'Describe the scene.' },
+              { inlineData: { mimeType: 'image/jpeg', data: 'LEGACY_PAYLOAD' } },
+            ],
+          }],
+        }),
+        expect.any(Object)
+      );
+    });
+  });
+
+  describe('G. isVisionModelAvailable', () => {
     let service: AIService;
 
     beforeEach(() => {

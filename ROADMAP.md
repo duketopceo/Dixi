@@ -38,7 +38,7 @@ Nobody else occupies this lane: Lumo Play and Intuiface are closed no-code platf
 ### 📋 v0.4 — Smarter Surfaces
 - **Auto-calibration**: project a marker, find it in the camera frame automatically (no finger taps)
 - **Occlusion handling**: hand shadows on the wall; mask content near the fingertip
-- **AI ask-path**: pinch-hold on empty space → speak/type → Ollama/Gemini describes the scene. On-demand only, never in the tracking loop.
+- **AI ask-path** (delivered, Dec 2026): pinch-hold on empty space → speak/type → Ollama/Gemini describes the scene. On-demand only, never in the tracking loop.
 - Gesture recording/playback for test rigs
 
 ### 📋 v0.5 — Scene SDK
@@ -64,4 +64,4 @@ Nobody else occupies this lane: Lumo Play and Intuiface are closed no-code platf
 - [ ] New scene added by a contributor in < 200 lines
 - [ ] Zero required backend processes for core scenes
 
-*Last updated: 2026-10-02 · Source of truth for release planning.*
+*Last updated: 2026-12-29 · Source of truth for release planning.*
