@@ -284,7 +284,7 @@ Mode and source behavior:
 | Backend full tests | `cd packages/backend && npm test -- --runInBand` | U1 | All suites pass, including new vision route tests |
 | Frontend type-check and build | `cd packages/frontend && npm run build:check` | U2-U5 | Exit 0 with no type errors; existing Vite warnings only |
 | Frontend full tests | `cd packages/frontend && npx vitest run` | U2-U5 | All suites pass, including capture, speech, store, detector, hook, scene, and bar tests |
-| Frontend lint | `cd packages/frontend && npm run lint` | U2-U5 | Exit 0 with zero warnings on changed files; pre-existing violations reported separately |
+| Frontend lint | `cd packages/frontend && npm run lint` | U2-U5 | Known blocker: the repository has no ESLint configuration, so this command cannot run. Once one exists: exit 0 with zero warnings on changed files; pre-existing violations reported separately |
 | Browser smoke | Run app locally and drive the ask bar in a browser or headless Playwright | U4-U5 | App loads without new console errors; Space opens keyboard ask; gesture-sourced open shows hint and typed fallback when speech is unavailable; browser-mode submit without camera shows the clear notice; with a stubbed vision POST it sends a JPEG data URL and renders the response; Escape closes and stops listening |
 | Security and rate-limit review | Route tests plus code review | U1-U5 | Invalid or oversized images rejected; no image content logged; vision limiter unchanged; no AI calls in tracking updates or timers before submit |
 
@@ -295,7 +295,7 @@ Mode and source behavior:
 - All requirements R1 through R14 are implemented and traced to passing tests or documentation.
 - Backend vision tests cover valid browser frames, prompt-only requests, validation failures, unavailable model, error handling, and WebSocket broadcast.
 - Frontend tests cover capture, speech, ask state, occupancy, hold detection and suppression, hook guards, ask bar submit/error/voice/vision flows, and existing text query behavior.
-- Backend build, backend tests, frontend type-check/build, frontend tests, and lint pass; any pre-existing lint backlog is named rather than hidden.
+- Backend build, backend tests, frontend type-check/build, and frontend tests pass. Known blocker: lint cannot run because the repository has no ESLint configuration; adding one is outside this work, and any lint backlog is named once it can run.
 - Browser-mode vision request works end-to-end at the API boundary, and legacy server-mode path is preserved by tests.
 - README, API docs, and ROADMAP reflect only shipped behavior.
 - No new dependencies, no `any` without a guard, no placeholders, no secrets, and no changes outside the Dixi repository.
